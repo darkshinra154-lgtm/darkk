@@ -112,7 +112,7 @@ internal fun StatusViewerDialog(
     val isRtl = LocalLayoutDirection.current == LayoutDirection.Rtl
     val status = statuses[currentIndex]
     val isMine = status.authorUid == currentUserId
-    val bgBase = parseHexColor(status.bgColorHex, Color(0xFF0B3F36))
+    val bgBase = parseHexColor(status.bgColorHex, Color(0xFF312E81))
     val hoursLeft = if (status.expiresAtMillis > 0L) {
         max(1L, ((status.expiresAtMillis - System.currentTimeMillis()) / 3_600_000L))
     } else 24L
@@ -403,7 +403,7 @@ internal fun StatusViewerDialog(
                     sentToast?.let { toastText ->
                         Surface(
                             shape = RoundedCornerShape(999.dp),
-                            color = Color(0xFF00A884).copy(alpha = 0.92f)
+                            color = Color(0xFF6366F1).copy(alpha = 0.92f)
                         ) {
                             Text(
                                 text = toastText,
@@ -502,7 +502,7 @@ internal fun StatusViewerDialog(
                                         onValueChange = { replyText = it },
                                         singleLine = true,
                                         textStyle = MaterialTheme.typography.bodyMedium.copy(color = Color.White),
-                                        cursorBrush = SolidColor(Color(0xFF25D366)),
+                                        cursorBrush = SolidColor(Color(0xFF818CF8)),
                                         modifier = Modifier
                                             .fillMaxWidth()
                                             .testTag("status_reply_input")
@@ -511,7 +511,7 @@ internal fun StatusViewerDialog(
                             }
                             Surface(
                                 shape = CircleShape,
-                                color = if (replyText.isNotBlank()) Color(0xFF00A884) else Color.Black.copy(alpha = 0.48f),
+                                color = if (replyText.isNotBlank()) Color(0xFF6366F1) else Color.Black.copy(alpha = 0.48f),
                                 modifier = Modifier.size(48.dp)
                             ) {
                                 IconButton(

@@ -210,7 +210,7 @@ class GeminiAiRepository(
                 Result.success(
                     AiStatusCaption(
                         text = out,
-                        colorHex = res.optString("colorHex", "#0B3F36")
+                        colorHex = res.optString("colorHex", "#312E81")
                     )
                 )
             }

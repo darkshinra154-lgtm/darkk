@@ -236,7 +236,7 @@ fun ChatDetailScreen(
     onSetGroupAdmin: suspend (String, Boolean) -> Result<Unit> = { _, _ -> Result.failure(Exception("Unavailable")) },
     onSetMyMemberTag: suspend (String) -> Result<String> = { Result.failure(Exception("Unavailable")) },
     onRotateInvite: suspend () -> Result<String> = { Result.failure(Exception("Unavailable")) },
-    onUpdateGroupSettingsFull: (Long, Boolean, Boolean, Boolean, Boolean, String) -> Unit = { d, oap, _, _, _, desc -> onUpdateConversationSettings(d, oap, desc) },
+    onUpdateGroupSettingsFull: (Long, Boolean, Boolean, Boolean, Boolean, Boolean, String) -> Unit = { d, oap, _, _, _, _, desc -> onUpdateConversationSettings(d, oap, desc) },
     onLoadGallery: suspend () -> Result<Pair<List<ChatMessage>, List<String>>> = { Result.failure(Exception("Unavailable")) },
     onLoadEvents: suspend () -> Result<List<ChatEvent>> = { Result.failure(Exception("Unavailable")) },
     onCreateEvent: suspend (String, String, String, Long, Boolean) -> Result<ChatEvent> = { _, _, _, _, _ -> Result.failure(Exception("Unavailable")) },
@@ -247,7 +247,9 @@ fun ChatDetailScreen(
     onJoinVoiceChatRoom: (String) -> Unit = { onStartVoiceCall() },
     onSummarizeChat: suspend () -> Result<String> = { Result.failure(Exception("Unavailable")) },
     onOpenStickers: (() -> Unit)? = null,
-    enterIsSend: Boolean = false
+    enterIsSend: Boolean = false,
+    v3Api: com.example.core.V3ApiClient? = null,
+    v4Api: com.example.core.V4ApiClient? = null
 ) {
     BackHandler { onBack() }
 
@@ -276,6 +278,10 @@ fun ChatDetailScreen(
     var showContactPickerDialog by remember { mutableStateOf(false) }
     var showLocationDialog by remember { mutableStateOf(false) }
     var showGroupInfoScreen by remember { mutableStateOf(false) }
+    var showGroupPermissions by remember { mutableStateOf(false) }
+    var showGroupGovernance by remember { mutableStateOf(false) }
+    var showContactProfile by remember { mutableStateOf(false) }
+    var storefrontBusinessUid by remember { mutableStateOf<String?>(null) }
     var showEventsSheet by remember { mutableStateOf(false) }
     var showQuickReplies by remember { mutableStateOf(false) }
     var showSearchBar by remember { mutableStateOf(false) }
@@ -380,6 +386,68 @@ fun ChatDetailScreen(
     }
 
     // Full-screen Group Info screen
+    if (showGroupPermissions && v3Api != null) {
+        com.example.ui.components.GroupPermissionsDialog(
+            conversationId = conversation.id,
+            v3Api = v3Api,
+            isAdmin = (currentUserId in conversation.adminUids) || conversation.creatorUid == currentUserId,
+            isRtl = isAr,
+            onDismiss = { showGroupPermissions = false }
+        )
+    }
+    if (showGroupGovernance && v4Api != null) {
+        com.example.ui.components.GroupGovernanceDialog(
+            conversationId = conversation.id,
+            initialSlowModeSeconds = conversation.slowModeSeconds,
+            v4Api = v4Api,
+            isRtl = isAr,
+            onDismiss = {
+                showGroupGovernance = false
+                onRetry()
+            }
+        )
+    }
+    if (showContactProfile && v3Api != null) {
+        val peerUid = conversation.memberUids.firstOrNull { it != currentUserId }.orEmpty()
+        val peerProfile = directory.firstOrNull { it.userId == peerUid }
+        com.example.ui.components.ContactProfileSheet(
+            peerProfile = peerProfile,
+            peerUid = peerUid,
+            fallbackTitle = conversation.title,
+            v3Api = v3Api,
+            isRtl = isAr,
+            onOpenStorefront = { bizUid -> storefrontBusinessUid = bizUid },
+            onExportChat = {
+                if (v4Api != null) {
+                    scope.launch {
+                        runCatching { v4Api.exportConversation(conversation.id) }
+                            .onSuccess { exp ->
+                                val sendIntent = Intent(Intent.ACTION_SEND).apply {
+                                    type = "text/plain"
+                                    putExtra(Intent.EXTRA_SUBJECT, exp.title)
+                                    putExtra(Intent.EXTRA_TEXT, exp.transcript)
+                                }
+                                runCatching { context.startActivity(Intent.createChooser(sendIntent, exp.title)) }
+                            }
+                            .onFailure { Toast.makeText(context, it.localizedMessage ?: "Export failed", Toast.LENGTH_SHORT).show() }
+                    }
+                }
+            },
+            onDismiss = { showContactProfile = false }
+        )
+    }
+    if (storefrontBusinessUid != null && v3Api != null && v4Api != null) {
+        com.example.ui.components.StorefrontCartDialog(
+            businessUid = storefrontBusinessUid!!,
+            v3Api = v3Api,
+            v4Api = v4Api,
+            isRtl = isAr,
+            onOrderPlaced = { _, summary ->
+                onSendMessage(summary, "text", null, null)
+            },
+            onDismiss = { storefrontBusinessUid = null }
+        )
+    }
     if (showGroupInfoScreen) {
         GroupInfoScreen(
             conversation = conversation,
@@ -510,6 +578,14 @@ fun ChatDetailScreen(
                                         Icon(Icons.Outlined.Timer, contentDescription = null, modifier = Modifier.size(12.dp), tint = MaterialTheme.colorScheme.primary)
                                         Text("${conversation.disappearingHours}h", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.primary)
                                     }
+                                    if (conversation.restrictedFlag) {
+                                        Icon(Icons.Outlined.Lock, contentDescription = if (isAr) "محادثة مقيدة" else "Restricted chat", modifier = Modifier.size(12.dp), tint = MaterialTheme.colorScheme.error)
+                                        Text(
+                                            if (isAr) "مقيدة" else "Restricted",
+                                            style = MaterialTheme.typography.labelSmall,
+                                            color = MaterialTheme.colorScheme.error
+                                        )
+                                    }
                                 }
                             }
                         }
@@ -633,6 +709,65 @@ fun ChatDetailScreen(
                                         showOverflowMenu = false
                                     }
                                 )
+                                if (v3Api != null && conversation.conversationType == "direct") {
+                                    DropdownMenuItem(
+                                        text = { Text(if (isAr) "ملف جهة الاتصال والمتجر" else "Contact & Storefront") },
+                                        leadingIcon = { Icon(Icons.Outlined.Person, null) },
+                                        onClick = {
+                                            showOverflowMenu = false
+                                            showContactProfile = true
+                                        }
+                                    )
+                                }
+                                if (v3Api != null && conversation.conversationType == "group") {
+                                    DropdownMenuItem(
+                                        text = { Text(if (isAr) "صلاحيات المجموعة التفصيلية" else "Group Permissions") },
+                                        leadingIcon = { Icon(Icons.Outlined.Lock, null) },
+                                        onClick = {
+                                            showOverflowMenu = false
+                                            showGroupPermissions = true
+                                        }
+                                    )
+                                }
+                                if (v4Api != null && conversation.conversationType == "group") {
+                                    DropdownMenuItem(
+                                        text = { Text(if (isAr) "الوضع البطيء وسجل الإشراف" else "Slow Mode & Mod Log") },
+                                        leadingIcon = { Icon(Icons.Outlined.Timer, null) },
+                                        onClick = {
+                                            showOverflowMenu = false
+                                            showGroupGovernance = true
+                                        }
+                                    )
+                                }
+                                if (v3Api != null) {
+                                    DropdownMenuItem(
+                                        text = {
+                                            Text(
+                                                if (conversation.restrictedFlag)
+                                                    (if (isAr) "إلغاء تقييد المحادثة" else "Unrestrict chat")
+                                                else
+                                                    (if (isAr) "تقييد المحادثة (منع التحويل/AI)" else "Restrict chat")
+                                            )
+                                        },
+                                        leadingIcon = { Icon(Icons.Outlined.Lock, null, tint = if (conversation.restrictedFlag) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.onSurface) },
+                                        onClick = {
+                                            showOverflowMenu = false
+                                            scope.launch {
+                                                runCatching { v3Api.setChatRestricted(conversation.id, !conversation.restrictedFlag) }
+                                                    .onSuccess { restricted ->
+                                                        Toast.makeText(
+                                                            context,
+                                                            if (restricted) (if (isAr) "تم تقييد المحادثة" else "Chat restricted")
+                                                            else (if (isAr) "تم إلغاء التقييد" else "Restriction removed"),
+                                                            Toast.LENGTH_SHORT
+                                                        ).show()
+                                                        onRetry()
+                                                    }
+                                                    .onFailure { Toast.makeText(context, it.localizedMessage ?: "Failed", Toast.LENGTH_SHORT).show() }
+                                            }
+                                        }
+                                    )
+                                }
                                 DropdownMenuItem(
                                     text = { Text(strings.chatInfoTitle) },
                                     leadingIcon = { Icon(Icons.Outlined.Info, null) },
@@ -1188,7 +1323,103 @@ fun ChatDetailScreen(
                     }
                 }
 
-                // Quick 1-tap smart replies & @ai assistant chip above composer
+                // @Mention autocomplete bar (works anywhere in message for @Meta AI, @Digital AI, @ai, @all, and members)
+                val mentionTokenMatch = remember(composerText) {
+                    Regex("(^|\\s)@([^\\s@]{0,20})$").find(composerText)
+                }
+                val mentionQuery = mentionTokenMatch?.groupValues?.getOrNull(2)?.lowercase().orEmpty()
+                val showMentionBar = canPost && !isRecordingVoice && editingMessage == null && mentionTokenMatch != null
+                val mentionSuggestions = remember(showMentionBar, mentionQuery, conversation.aiEnabled, conversation.conversationType, directory, isAr) {
+                    if (!showMentionBar) emptyList()
+                    else buildList<Pair<String, String>> {
+                        if (conversation.aiEnabled) {
+                            add("@Meta AI" to (if (isAr) "مساعد ديجيتال شات الذكي" else "Digital Chat AI Assistant"))
+                            add("@Digital AI" to (if (isAr) "إشارة سريعة للمساعد" else "Quick AI mention"))
+                            add("@ai" to (if (isAr) "اختصار الذكاء الاصطناعي" else "AI shortcut"))
+                        }
+                        if (conversation.conversationType != "direct") {
+                            add("@all" to (if (isAr) "إشارة لجميع الأعضاء" else "Mention everyone"))
+                        }
+                        directory.filter { it.userId != currentUserId }.take(6).forEach { profile ->
+                            val handle = profile.username.ifBlank { profile.displayName.replace(" ", "") }
+                            add("@$handle" to profile.displayName)
+                        }
+                    }.filter { (tag, subtitle) ->
+                        mentionQuery.isBlank() ||
+                            tag.lowercase().contains(mentionQuery) ||
+                            subtitle.lowercase().contains(mentionQuery)
+                    }.take(6)
+                }
+
+                AnimatedVisibility(visible = showMentionBar && mentionSuggestions.isNotEmpty()) {
+                    Surface(
+                        color = MaterialTheme.colorScheme.surfaceContainerHigh,
+                        tonalElevation = 4.dp,
+                        shadowElevation = 2.dp,
+                        modifier = Modifier.fillMaxWidth()
+                    ) {
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .horizontalScroll(rememberScrollState())
+                                .padding(horizontal = 10.dp, vertical = 8.dp),
+                            horizontalArrangement = Arrangement.spacedBy(8.dp),
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            mentionSuggestions.forEach { (tag, subtitle) ->
+                                val isAiSuggestion = tag.equals("@Meta AI", true) || tag.equals("@Digital AI", true) || tag.equals("@ai", true)
+                                Surface(
+                                    shape = RoundedCornerShape(14.dp),
+                                    color = if (isAiSuggestion) MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.55f) else MaterialTheme.colorScheme.surface,
+                                    border = if (isAiSuggestion) BorderStroke(
+                                        1.dp,
+                                        androidx.compose.ui.graphics.Brush.linearGradient(
+                                            listOf(Color(0xFF00D4AA), Color(0xFF4F8CFF), Color(0xFF9B5CFF))
+                                        )
+                                    ) else BorderStroke(0.6.dp, MaterialTheme.colorScheme.outlineVariant),
+                                    modifier = Modifier
+                                        .clip(RoundedCornerShape(14.dp))
+                                        .clickable {
+                                            val matchRange = mentionTokenMatch?.range
+                                            val prefix = mentionTokenMatch?.groupValues?.getOrNull(1).orEmpty()
+                                            composerText = if (matchRange != null) {
+                                                composerText.replaceRange(matchRange, "$prefix$tag ")
+                                            } else {
+                                                "$composerText$tag "
+                                            }
+                                        }
+                                        .testTag("mention_suggestion_${tag.removePrefix("@").lowercase().replace(" ", "_")}")
+                                ) {
+                                    Row(
+                                        modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp),
+                                        verticalAlignment = Alignment.CenterVertically,
+                                        horizontalArrangement = Arrangement.spacedBy(6.dp)
+                                    ) {
+                                        if (isAiSuggestion) {
+                                            Icon(
+                                                Icons.Outlined.AutoAwesome,
+                                                contentDescription = null,
+                                                tint = Color(0xFF4F8CFF),
+                                                modifier = Modifier.size(15.dp)
+                                            )
+                                        }
+                                        Column {
+                                            Text(tag, style = MaterialTheme.typography.labelMedium, fontWeight = FontWeight.Bold)
+                                            Text(
+                                                subtitle,
+                                                style = MaterialTheme.typography.labelSmall,
+                                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                                maxLines = 1
+                                            )
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+
+                // Quick 1-tap smart replies & @Meta AI assistant chip above composer
                 AnimatedVisibility(visible = canPost && !isRecordingVoice && composerText.isBlank() && editingMessage == null && !showEmojiBar) {
                     val lastIncoming = allMessages.lastOrNull { !it.deletedForAll && it.kind == "text" && it.senderUid != currentUserId && it.senderUid != "system" }
                     val quickChips = if (isAr) {
@@ -1204,39 +1435,41 @@ fun ChatDetailScreen(
                         horizontalArrangement = Arrangement.spacedBy(6.dp),
                         verticalAlignment = Alignment.CenterVertically
                     ) {
-                        Surface(
-                            shape = RoundedCornerShape(999.dp),
-                            color = MaterialTheme.colorScheme.surface.copy(alpha = 0.92f),
-                            border = BorderStroke(
-                                1.2.dp,
-                                androidx.compose.ui.graphics.Brush.linearGradient(
-                                    listOf(Color(0xFF00D4AA), Color(0xFF4F8CFF), Color(0xFF9B5CFF))
-                                )
-                            ),
-                            modifier = Modifier
-                                .clip(RoundedCornerShape(999.dp))
-                                .clickable {
-                                    composerText = "@ai "
-                                }
-                                .testTag("quick_ai_mention_chip")
-                        ) {
-                            Row(
-                                modifier = Modifier.padding(horizontal = 12.dp, vertical = 7.dp),
-                                verticalAlignment = Alignment.CenterVertically,
-                                horizontalArrangement = Arrangement.spacedBy(5.dp)
+                        if (conversation.aiEnabled) {
+                            Surface(
+                                shape = RoundedCornerShape(999.dp),
+                                color = MaterialTheme.colorScheme.surface.copy(alpha = 0.92f),
+                                border = BorderStroke(
+                                    1.2.dp,
+                                    androidx.compose.ui.graphics.Brush.linearGradient(
+                                        listOf(Color(0xFF00D4AA), Color(0xFF4F8CFF), Color(0xFF9B5CFF))
+                                    )
+                                ),
+                                modifier = Modifier
+                                    .clip(RoundedCornerShape(999.dp))
+                                    .clickable {
+                                        composerText = "@Meta AI "
+                                    }
+                                    .testTag("quick_ai_mention_chip")
                             ) {
-                                Icon(
-                                    Icons.Outlined.AutoAwesome,
-                                    contentDescription = null,
-                                    tint = Color(0xFF4F8CFF),
-                                    modifier = Modifier.size(14.dp)
-                                )
-                                Text(
-                                    text = if (isAr) "اسأل @ai" else "Ask @ai",
-                                    style = MaterialTheme.typography.labelSmall,
-                                    fontWeight = FontWeight.SemiBold,
-                                    color = MaterialTheme.colorScheme.onSurface
-                                )
+                                Row(
+                                    modifier = Modifier.padding(horizontal = 12.dp, vertical = 7.dp),
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.spacedBy(5.dp)
+                                ) {
+                                    Icon(
+                                        Icons.Outlined.AutoAwesome,
+                                        contentDescription = null,
+                                        tint = Color(0xFF4F8CFF),
+                                        modifier = Modifier.size(14.dp)
+                                    )
+                                    Text(
+                                        text = if (isAr) "اسأل @Meta AI" else "Ask @Meta AI",
+                                        style = MaterialTheme.typography.labelSmall,
+                                        fontWeight = FontWeight.SemiBold,
+                                        color = MaterialTheme.colorScheme.onSurface
+                                    )
+                                }
                             }
                         }
                         if (lastIncoming != null) {
@@ -1527,7 +1760,7 @@ fun ChatDetailScreen(
                     }
                 }
                 Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceEvenly) {
-                    AttachTile(Icons.Outlined.Poll, if (isAr) "استطلاع" else "Poll", Color(0xFF00A884)) {
+                    AttachTile(Icons.Outlined.Poll, if (isAr) "استطلاع" else "Poll", Color(0xFF6366F1)) {
                         showAttachSheet = false
                         showPollDialog = true
                     }
@@ -1535,7 +1768,7 @@ fun ChatDetailScreen(
                         showAttachSheet = false
                         showEventsSheet = true
                     }
-                    AttachTile(Icons.Outlined.LocationOn, if (isAr) "موقع" else "Location", Color(0xFF25D366)) {
+                    AttachTile(Icons.Outlined.LocationOn, if (isAr) "موقع" else "Location", Color(0xFF0EA5E9)) {
                         showAttachSheet = false
                         showLocationDialog = true
                     }
@@ -2002,7 +2235,7 @@ fun ChatDetailScreen(
                             ) {
                                 InitialsAvatar(
                                     name = rName,
-                                    colorHex = reader?.avatarColorHex ?: "#00A884",
+                                    colorHex = reader?.avatarColorHex ?: "#6366F1",
                                     size = 28.dp
                                 )
                                 Column {
@@ -2590,7 +2823,12 @@ private fun MessageBubbleItem(
                 ),
             horizontalAlignment = if (isMine) Alignment.End else Alignment.Start
         ) {
-            val isGeminiMessage = !message.deletedForAll && message.body.trimStart().startsWith("✨ Gemini AI:")
+            val isGeminiMessage = !message.deletedForAll && (
+                message.isAssistant ||
+                    message.senderUid == "assistant" ||
+                    message.body.trimStart().startsWith("✨ Gemini AI:") ||
+                    message.body.trimStart().startsWith("✨ Digital Chat AI:")
+                )
             val bubbleBorder = when {
                 isGeminiMessage -> BorderStroke(
                     1.2.dp,
@@ -2649,11 +2887,19 @@ private fun MessageBubbleItem(
                                 modifier = Modifier.size(13.dp)
                             )
                             Text(
-                                text = "Gemini AI",
+                                text = "Digital Chat AI",
                                 style = MaterialTheme.typography.labelSmall,
                                 fontWeight = FontWeight.Bold,
                                 color = Color(0xFF4F8CFF)
                             )
+                            if (message.aiModel.isNotBlank()) {
+                                Text(
+                                    text = "• ${message.aiModel.take(22)}",
+                                    style = MaterialTheme.typography.labelSmall,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                    maxLines = 1
+                                )
+                            }
                         }
                     } else if (isGroup && !isMine && showSenderName) {
                         Text(
@@ -2863,11 +3109,11 @@ private fun MessageBubbleItem(
                         ) {
                             Surface(
                                 shape = CircleShape,
-                                color = Color(0xFF25D366).copy(alpha = 0.22f),
+                                color = Color(0xFF0EA5E9).copy(alpha = 0.22f),
                                 modifier = Modifier.size(38.dp)
                             ) {
                                 Box(contentAlignment = Alignment.Center) {
-                                    Icon(Icons.Rounded.LocationOn, contentDescription = null, tint = Color(0xFF25D366), modifier = Modifier.size(22.dp))
+                                    Icon(Icons.Rounded.LocationOn, contentDescription = null, tint = Color(0xFF0EA5E9), modifier = Modifier.size(22.dp))
                                 }
                             }
                             Column(modifier = Modifier.weight(1f)) {
@@ -2906,13 +3152,35 @@ private fun MessageBubbleItem(
                     }
                 } else {
                     val extractedUrl = remember(message.body) {
-                        Regex("https?://\\S+").find(message.body)?.value
+                        com.example.core.RichTextFormatter.extractUrls(message.body).firstOrNull()
+                    }
+                    val scamAlert = remember(message.body, isMine) {
+                        if (!isMine) com.example.core.ScamAlertHelper.inspect(message.body)
+                        else com.example.core.ScamAlertHelper.AlertResult(false)
                     }
                     Text(
-                        text = formatMessageText(message.body, Color.Black.copy(alpha = 0.18f)),
+                        text = com.example.core.RichTextFormatter.format(
+                            raw = message.body,
+                            linkColor = MaterialTheme.colorScheme.primary,
+                            monoBackground = Color.Black.copy(alpha = 0.18f)
+                        ),
                         style = MaterialTheme.typography.bodyLarge,
                         color = textColor
                     )
+                    if (scamAlert.suspicious) {
+                        Spacer(Modifier.height(4.dp))
+                        Surface(
+                            shape = RoundedCornerShape(10.dp),
+                            color = MaterialTheme.colorScheme.errorContainer.copy(alpha = 0.9f)
+                        ) {
+                            Text(
+                                text = scamAlert.reason,
+                                style = MaterialTheme.typography.labelSmall,
+                                color = MaterialTheme.colorScheme.onErrorContainer,
+                                modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp)
+                            )
+                        }
+                    }
                     if (extractedUrl != null) {
                         Spacer(Modifier.height(4.dp))
                         Surface(

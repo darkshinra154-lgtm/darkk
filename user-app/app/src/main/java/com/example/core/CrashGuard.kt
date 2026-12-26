@@ -77,7 +77,7 @@ object CrashGuard {
 
         val title = TextView(activity).apply {
             text = "ديجيتال شات — تقرير خطأ التشغيل"
-            setTextColor(Color.parseColor("#00A884"))
+            setTextColor(Color.parseColor("#6366F1"))
             setTextSize(TypedValue.COMPLEX_UNIT_SP, 20f)
             typeface = Typeface.DEFAULT_BOLD
             gravity = Gravity.START

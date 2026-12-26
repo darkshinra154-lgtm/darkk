@@ -421,7 +421,7 @@ fun ActiveCallOverlay(
                         )
                         InitialsAvatar(
                             name = call.peerName,
-                            colorHex = if (call.callType == "video") "#008069" else "#1DAA61",
+                            colorHex = if (call.callType == "video") "#4F46E5" else "#6366F1",
                             size = 134.dp
                         )
                     }

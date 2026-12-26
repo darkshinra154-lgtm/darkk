@@ -45,6 +45,7 @@ import androidx.compose.material.icons.outlined.QrCode2
 import androidx.compose.material.icons.outlined.Search
 import androidx.compose.material.icons.outlined.Security
 import androidx.compose.material.icons.outlined.Share
+import androidx.compose.material.icons.outlined.Storefront
 import androidx.compose.material.icons.outlined.Visibility
 import androidx.compose.material.icons.outlined.VisibilityOff
 import androidx.compose.material.icons.outlined.Wallpaper
@@ -143,7 +144,10 @@ fun SettingsTab(
     onSetGroupNotifEnabled: (Boolean) -> Unit = {},
     onSetCallNotifEnabled: (Boolean) -> Unit = {},
     onSetNotifVibrate: (Boolean) -> Unit = {},
-    onResetNotifications: () -> Unit = {}
+    onResetNotifications: () -> Unit = {},
+    onOpenBusinessSuite: () -> Unit = {},
+    onOpenSecurityCenter: () -> Unit = {},
+    onOpenStorageManager: () -> Unit = {}
 ) {
     val strings = LocalStrings.current
     val context = LocalContext.current
@@ -211,7 +215,7 @@ fun SettingsTab(
                 ) {
                     InitialsAvatar(
                         name = profile?.displayName ?: strings.appName,
-                        colorHex = profile?.avatarColorHex ?: "#1DAA61",
+                        colorHex = profile?.avatarColorHex ?: "#6366F1",
                         size = 66.dp,
                         onlineDot = streamConnected
                     )
@@ -308,6 +312,29 @@ fun SettingsTab(
             val showNotifs = matches("notifications", "sound", "vibrate", "إشعارات", "تنبيهات", "اهتزاز")
             val showStorage = matches("storage", "data", "cache", "download", "تخزين", "بيانات", "مؤقتة")
             val showLang = matches("language", "world", "rtl", "لغة", "لغات", language.nativeName, language.englishName)
+            val showV3Suite = matches("business", "catalog", "orders", "2fa", "security", "storage", "أعمال", "متجر", "كتالوج", "طلبات", "تحقق", "أمان", "تخزين")
+
+            if (showV3Suite) {
+                SettingsSectionLabel(if (isRtl) "مزايا المنصة v4.0" else "Platform v4.0 Suite")
+                ModernSettingsRow(
+                    icon = Icons.Outlined.Storefront,
+                    iconBg = Color(0xFF4F46E5),
+                    title = if (isRtl) "أدوات الأعمال والكتالوج" else "Business Suite & Catalog",
+                    subtitle = if (isRtl) "الملف التجاري، المنتجات، الطلبات، الرد الآلي والبث" else "Profile, catalog, orders, auto-replies & broadcasts"
+                ) { onOpenBusinessSuite() }
+                ModernSettingsRow(
+                    icon = Icons.Outlined.Security,
+                    iconBg = Color(0xFF7C3AED),
+                    title = if (isRtl) "مركز الأمان والتحقق بخطوتين" else "Security Center & 2FA",
+                    subtitle = if (isRtl) "رمز 6 أرقام، سجل الأمان وحالة التشفير" else "6-digit PIN, security log & encryption status"
+                ) { onOpenSecurityCenter() }
+                ModernSettingsRow(
+                    icon = Icons.Outlined.DataUsage,
+                    iconBg = Color(0xFF0EA5E9),
+                    title = if (isRtl) "إدارة التخزين والوسائط" else "Storage & Media Manager",
+                    subtitle = if (isRtl) "تفصيل الاستهلاك لكل محادثة والمرفقات" else "Per-chat storage usage & uploads breakdown"
+                ) { onOpenStorageManager() }
+            }
 
             if (showAccount || showPrivacy || showDevices) {
                 SettingsSectionLabel(if (isRtl) "الحساب والخصوصية" else "Account & Privacy")
@@ -462,7 +489,7 @@ fun SettingsTab(
                 if (showInvite) {
                     ModernSettingsRow(
                         icon = Icons.Outlined.Share,
-                        iconBg = Color(0xFF00A884),
+                        iconBg = Color(0xFF6366F1),
                         title = if (isRtl) "دعوة صديق" else "Invite a friend",
                         subtitle = if (isRtl) "مشاركة ${strings.appName} عبر تطبيقاتك" else "Share ${strings.appName} with friends",
                         onClick = { shareAppInvite(context, strings.appName, isRtl) }
@@ -499,7 +526,7 @@ fun SettingsTab(
                         icon = Icons.AutoMirrored.Outlined.HelpOutline,
                         iconBg = Color(0xFF64748B),
                         title = if (isRtl) "المساعدة وحول التطبيق" else "Help & App Info",
-                        subtitle = "${strings.appName} v2.0",
+                        subtitle = "${strings.appName} v4.0",
                         onClick = { showHelpDialog = true }
                     )
                 }

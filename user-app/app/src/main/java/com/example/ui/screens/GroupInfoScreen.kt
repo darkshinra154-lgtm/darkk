@@ -109,7 +109,7 @@ fun GroupInfoScreen(
     onSetAdmin: suspend (String, Boolean) -> Result<Unit>,
     onSetMyTag: suspend (String) -> Result<String>,
     onRotateInvite: suspend () -> Result<String>,
-    onUpdateSettings: (disappearingHours: Long, onlyAdminsPost: Boolean, onlyAdminsAdd: Boolean, requireApproval: Boolean, allAdminsOnly: Boolean, description: String) -> Unit,
+    onUpdateSettings: (disappearingHours: Long, onlyAdminsPost: Boolean, onlyAdminsAdd: Boolean, requireApproval: Boolean, allAdminsOnly: Boolean, aiEnabled: Boolean, description: String) -> Unit,
     onLoadGallery: suspend () -> Result<Pair<List<ChatMessage>, List<String>>>,
     onOpenMedia: (ChatMessage) -> Unit
 ) {
@@ -404,7 +404,7 @@ fun GroupInfoScreen(
                                         verticalAlignment = Alignment.CenterVertically,
                                         horizontalArrangement = Arrangement.spacedBy(12.dp)
                                     ) {
-                                        InitialsAvatar(name = req.requesterName, colorHex = "#00A884", size = 40.dp)
+                                        InitialsAvatar(name = req.requesterName, colorHex = "#6366F1", size = 40.dp)
                                         Text(
                                             text = req.requesterName,
                                             modifier = Modifier.weight(1f),
@@ -588,6 +588,7 @@ fun GroupInfoScreen(
                     var onlyAdminsAdd by remember(liveConv) { mutableStateOf(liveConv.onlyAdminsAddMembers) }
                     var requireApproval by remember(liveConv) { mutableStateOf(liveConv.requireApproval) }
                     var allAdminsOnly by remember(liveConv) { mutableStateOf(liveConv.allowAllMentionAdminsOnly) }
+                    var allowAiInGroup by remember(liveConv) { mutableStateOf(liveConv.aiEnabled) }
                     var disHours by remember(liveConv) { mutableLongStateOf(liveConv.disappearingHours) }
                     var desc by remember(liveConv) { mutableStateOf(liveConv.description) }
 
@@ -676,6 +677,12 @@ fun GroupInfoScreen(
                                 SettingToggleRow(if (isAr) "موافقة الإدارة لطلبات الانضمام" else "Approve new members", requireApproval, isAdmin) { requireApproval = it }
                                 WhatsAppHairlineDivider(startIndent = 16.dp)
                                 SettingToggleRow(if (isAr) "قصر @all على المشرفين" else "Restrict @all to admins", allAdminsOnly, isAdmin) { allAdminsOnly = it }
+                                WhatsAppHairlineDivider(startIndent = 16.dp)
+                                SettingToggleRow(
+                                    if (isAr) "تفعيل الذكاء الاصطناعي (@Meta AI / @ai)" else "Allow Digital Chat AI (@Meta AI / @ai)",
+                                    allowAiInGroup,
+                                    isAdmin || liveConv.conversationType == "direct"
+                                ) { allowAiInGroup = it }
                             }
                         }
                         if (isAdmin || liveConv.conversationType == "direct") {
@@ -687,7 +694,7 @@ fun GroupInfoScreen(
                                 ) {
                                     Button(
                                         onClick = {
-                                            onUpdateSettings(disHours, onlyAdminsPost, onlyAdminsAdd, requireApproval, allAdminsOnly, desc)
+                                            onUpdateSettings(disHours, onlyAdminsPost, onlyAdminsAdd, requireApproval, allAdminsOnly, allowAiInGroup, desc)
                                             Toast.makeText(context, if (isAr) "تم حفظ الصلاحيات" else "Settings saved", Toast.LENGTH_SHORT).show()
                                             scope.launch { refreshAll() }
                                         },

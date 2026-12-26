@@ -314,7 +314,7 @@ fun CallsTab(
                         ) {
                             InitialsAvatar(
                                 name = log.peerName,
-                                colorHex = if (log.callType == "video") "#008069" else "#1DAA61",
+                                colorHex = if (log.callType == "video") "#4F46E5" else "#6366F1",
                                 size = 50.dp
                             )
                             Spacer(Modifier.width(13.dp))

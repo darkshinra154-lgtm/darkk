@@ -33,9 +33,12 @@ import androidx.compose.material.icons.outlined.Analytics
 import androidx.compose.material.icons.outlined.Campaign
 import androidx.compose.material.icons.outlined.Delete
 import androidx.compose.material.icons.outlined.Flag
+import androidx.compose.material.icons.outlined.Lock
+import androidx.compose.material.icons.outlined.Poll
 import androidx.compose.material.icons.outlined.PushPin
 import androidx.compose.material.icons.outlined.Search
 import androidx.compose.material.icons.outlined.Share
+import androidx.compose.material.icons.outlined.Visibility
 import androidx.compose.material.icons.rounded.Add
 import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.Favorite
@@ -113,8 +116,13 @@ fun UpdatesTab(
     onReportChannel: (Channel) -> Unit,
     onLoadChannelStats: suspend (String) -> Result<ChannelStats> = { Result.failure(Exception("Unavailable")) },
     onTogglePinPost: (channelId: String, postId: String, pinned: Boolean) -> Unit = { _, _, _ -> },
-    onOpenStatusViewer: ((List<StatusUpdate>, Int) -> Unit)? = null
+    onOpenStatusViewer: ((List<StatusUpdate>, Int) -> Unit)? = null,
+    v3Api: com.example.core.V3ApiClient? = null,
+    v4Api: com.example.core.V4ApiClient? = null
 ) {
+    val scope = rememberCoroutineScope()
+    var showStatusAudienceDialog by remember { mutableStateOf(false) }
+    var showStatusViewersDialog by remember { mutableStateOf(false) }
     val strings = LocalStrings.current
     val extras = DarkChatThemeDefaults.colors
     val isAr = strings.filterAll == "الكل"
@@ -151,7 +159,9 @@ fun UpdatesTab(
             onDeletePost = { postId -> onDeletePost(selectedChannel.id, postId) },
             onTogglePinPost = { postId, pinned -> onTogglePinPost(selectedChannel.id, postId, pinned) },
             onLoadStats = { onLoadChannelStats(selectedChannel.id) },
-            onReport = { onReportChannel(selectedChannel) }
+            onReport = { onReportChannel(selectedChannel) },
+            v3Api = v3Api,
+            v4Api = v4Api
         )
         return
     }
@@ -190,23 +200,41 @@ fun UpdatesTab(
                     style = MaterialTheme.typography.titleLarge,
                     fontWeight = FontWeight.Bold
                 )
-                if (rawStatuses.isNotEmpty()) {
-                    val unviewed = rawStatuses.count { it.authorUid != currentUserId && currentUserId !in it.viewerUids }
-                    Surface(
-                        shape = RoundedCornerShape(999.dp),
-                        color = if (unviewed > 0) MaterialTheme.colorScheme.primaryContainer else MaterialTheme.colorScheme.surfaceContainerHigh
-                    ) {
-                        Text(
-                            text = if (unviewed > 0) {
-                                if (isAr) "$unviewed جديدة" else "$unviewed new"
-                            } else {
-                                "${rawStatuses.size}"
-                            },
-                            style = MaterialTheme.typography.labelSmall,
-                            fontWeight = FontWeight.SemiBold,
-                            color = if (unviewed > 0) MaterialTheme.colorScheme.onPrimaryContainer else MaterialTheme.colorScheme.onSurfaceVariant,
-                            modifier = Modifier.padding(horizontal = 10.dp, vertical = 4.dp)
-                        )
+                Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(2.dp)) {
+                    if (myLatestStatus != null && v4Api != null) {
+                        IconButton(onClick = { showStatusViewersDialog = true }) {
+                            Icon(
+                                Icons.Outlined.Visibility,
+                                contentDescription = if (isAr) "المشاهدون" else "Viewers",
+                                tint = MaterialTheme.colorScheme.primary
+                            )
+                        }
+                        IconButton(onClick = { showStatusAudienceDialog = true }) {
+                            Icon(
+                                Icons.Outlined.Lock,
+                                contentDescription = if (isAr) "الجمهور" else "Audience",
+                                tint = MaterialTheme.colorScheme.primary
+                            )
+                        }
+                    }
+                    if (rawStatuses.isNotEmpty()) {
+                        val unviewed = rawStatuses.count { it.authorUid != currentUserId && currentUserId !in it.viewerUids }
+                        Surface(
+                            shape = RoundedCornerShape(999.dp),
+                            color = if (unviewed > 0) MaterialTheme.colorScheme.primaryContainer else MaterialTheme.colorScheme.surfaceContainerHigh
+                        ) {
+                            Text(
+                                text = if (unviewed > 0) {
+                                    if (isAr) "$unviewed جديدة" else "$unviewed new"
+                                } else {
+                                    "${rawStatuses.size}"
+                                },
+                                style = MaterialTheme.typography.labelSmall,
+                                fontWeight = FontWeight.SemiBold,
+                                color = if (unviewed > 0) MaterialTheme.colorScheme.onPrimaryContainer else MaterialTheme.colorScheme.onSurfaceVariant,
+                                modifier = Modifier.padding(horizontal = 10.dp, vertical = 4.dp)
+                            )
+                        }
                     }
                 }
             }
@@ -217,7 +245,7 @@ fun UpdatesTab(
             ) {
                 // My Status / Add Status Tile
                 item(key = "my_status_tile") {
-                    val myBg = myLatestStatus?.let { parseHexColor(it.bgColorHex, Color(0xFF0B3F36)) }
+                    val myBg = myLatestStatus?.let { parseHexColor(it.bgColorHex, Color(0xFF312E81)) }
                     Surface(
                         shape = RoundedCornerShape(18.dp),
                         color = myBg ?: MaterialTheme.colorScheme.surfaceContainerHigh,
@@ -304,7 +332,7 @@ fun UpdatesTab(
                     val status = statuses[idx]
                     if (status.authorUid == currentUserId && status.id == myLatestStatus?.id) return@items
                     val isViewed = status.authorUid == currentUserId || currentUserId in status.viewerUids
-                    val bgBase = parseHexColor(status.bgColorHex, Color(0xFF134D37))
+                    val bgBase = parseHexColor(status.bgColorHex, Color(0xFF312E81))
                     Surface(
                         shape = RoundedCornerShape(18.dp),
                         color = bgBase,
@@ -316,7 +344,7 @@ fun UpdatesTab(
                                 brush = if (isViewed) {
                                     Brush.linearGradient(listOf(extras.viewedRing.copy(alpha = 0.55f), extras.viewedRing.copy(alpha = 0.55f)))
                                 } else {
-                                    Brush.linearGradient(listOf(Color(0xFF00D4AA), Color(0xFF25D366), Color(0xFF4F8CFF)))
+                                    Brush.linearGradient(listOf(Color(0xFF6366F1), Color(0xFF8B5CF6), Color(0xFF38BDF8)))
                                 },
                                 shape = RoundedCornerShape(18.dp)
                             )
@@ -342,7 +370,7 @@ fun UpdatesTab(
                                 name = status.authorName,
                                 colorHex = status.bgColorHex,
                                 size = 38.dp,
-                                ringColor = if (isViewed) extras.viewedRing else Color(0xFF25D366),
+                                ringColor = if (isViewed) extras.viewedRing else MaterialTheme.colorScheme.primary,
                                 modifier = Modifier.align(Alignment.TopStart)
                             )
                             Text(
@@ -580,6 +608,30 @@ fun UpdatesTab(
             onReplyToStatus = onReplyToStatus
         )
     }
+
+    if (showStatusAudienceDialog && myLatestStatus != null && v4Api != null) {
+        com.example.ui.components.StatusAudienceDialog(
+            initialPrivacy = myLatestStatus.privacy,
+            directory = directory,
+            isRtl = isAr,
+            onSave = { privacy, audienceUids ->
+                showStatusAudienceDialog = false
+                scope.launch {
+                    runCatching { v4Api.updateStatusAudience(myLatestStatus.id, privacy, audienceUids) }
+                }
+            },
+            onDismiss = { showStatusAudienceDialog = false }
+        )
+    }
+
+    if (showStatusViewersDialog && myLatestStatus != null && v4Api != null) {
+        com.example.ui.components.StatusViewersDialog(
+            statusId = myLatestStatus.id,
+            v4Api = v4Api,
+            isRtl = isAr,
+            onDismiss = { showStatusViewersDialog = false }
+        )
+    }
 }
 
 @Composable
@@ -594,7 +646,9 @@ private fun ChannelDetailView(
     onDeletePost: (String) -> Unit,
     onTogglePinPost: (String, Boolean) -> Unit,
     onLoadStats: suspend () -> Result<ChannelStats>,
-    onReport: () -> Unit
+    onReport: () -> Unit,
+    v3Api: com.example.core.V3ApiClient? = null,
+    v4Api: com.example.core.V4ApiClient? = null
 ) {
     val strings = LocalStrings.current
     val extras = DarkChatThemeDefaults.colors
@@ -605,6 +659,7 @@ private fun ChannelDetailView(
     val isFollowing = currentUserId in channel.followerUids
     var newPostText by remember { mutableStateOf("") }
     var showStatsDialog by remember { mutableStateOf(false) }
+    var showPollDialog by remember { mutableStateOf(false) }
     var stats by remember { mutableStateOf<ChannelStats?>(null) }
     var statsError by remember { mutableStateOf<String?>(null) }
 
@@ -755,6 +810,15 @@ private fun ChannelDetailView(
                     modifier = Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 8.dp),
                     verticalAlignment = Alignment.CenterVertically
                 ) {
+                    if (v4Api != null) {
+                        IconButton(onClick = { showPollDialog = true }) {
+                            Icon(
+                                Icons.Outlined.Poll,
+                                contentDescription = if (isAr) "إنشاء استطلاع" else "Create Poll",
+                                tint = MaterialTheme.colorScheme.primary
+                            )
+                        }
+                    }
                     OutlinedTextField(
                         value = newPostText,
                         onValueChange = { newPostText = it },
@@ -790,25 +854,47 @@ private fun ChannelDetailView(
     }
 
     if (showStatsDialog) {
-        AlertDialog(
-            onDismissRequest = { showStatsDialog = false },
-            title = { Text(if (isAr) "إحصاءات القناة" else "Channel Stats", fontWeight = FontWeight.Bold) },
-            text = {
-                val st = stats
-                when {
-                    statsError != null -> Text(statsError.orEmpty(), color = MaterialTheme.colorScheme.error)
-                    st == null -> Text(if (isAr) "جاري التحميل..." else "Loading...")
-                    else -> Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                        Text("${if (isAr) "المتابعون" else "Followers"}: ${st.followerCount}", style = MaterialTheme.typography.bodyLarge)
-                        Text("${if (isAr) "المنشورات" else "Posts"}: ${st.postCount}", style = MaterialTheme.typography.bodyLarge)
-                        Text("${if (isAr) "المثبتة" else "Pinned"}: ${st.pinnedPostCount}", style = MaterialTheme.typography.bodyLarge)
-                        Text("${if (isAr) "إجمالي التفاعلات" else "Total Reactions"}: ${st.totalReactions}", style = MaterialTheme.typography.bodyLarge)
+        if (v3Api != null && isChannelAdmin) {
+            com.example.ui.components.ChannelAnalyticsDialog(
+                channelId = channel.id,
+                v3Api = v3Api,
+                isRtl = isAr,
+                onDismiss = { showStatsDialog = false }
+            )
+        } else {
+            AlertDialog(
+                onDismissRequest = { showStatsDialog = false },
+                title = { Text(if (isAr) "إحصاءات القناة" else "Channel Stats", fontWeight = FontWeight.Bold) },
+                text = {
+                    val st = stats
+                    when {
+                        statsError != null -> Text(statsError.orEmpty(), color = MaterialTheme.colorScheme.error)
+                        st == null -> Text(if (isAr) "جاري التحميل..." else "Loading...")
+                        else -> Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                            Text("${if (isAr) "المتابعون" else "Followers"}: ${st.followerCount}", style = MaterialTheme.typography.bodyLarge)
+                            Text("${if (isAr) "المنشورات" else "Posts"}: ${st.postCount}", style = MaterialTheme.typography.bodyLarge)
+                            Text("${if (isAr) "المثبتة" else "Pinned"}: ${st.pinnedPostCount}", style = MaterialTheme.typography.bodyLarge)
+                            Text("${if (isAr) "إجمالي التفاعلات" else "Total Reactions"}: ${st.totalReactions}", style = MaterialTheme.typography.bodyLarge)
+                        }
                     }
+                },
+                confirmButton = {
+                    TextButton(onClick = { showStatsDialog = false }) { Text(strings.close) }
+                }
+            )
+        }
+    }
+
+    if (showPollDialog && v4Api != null) {
+        com.example.ui.components.ChannelPollDialog(
+            isRtl = isAr,
+            onCreate = { q, opts ->
+                showPollDialog = false
+                scope.launch {
+                    runCatching { v4Api.createChannelPoll(channel.id, q, opts) }
                 }
             },
-            confirmButton = {
-                TextButton(onClick = { showStatsDialog = false }) { Text(strings.close) }
-            }
+            onDismiss = { showPollDialog = false }
         )
     }
 }

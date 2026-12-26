@@ -5,29 +5,62 @@ plugins {
 
 android {
     namespace = "com.digitalchat.admin"
-    compileSdk { version = release(37) { minorApiLevel = 0 } }
+    compileSdk = 36
 
     defaultConfig {
         applicationId = "com.aistudio.digitalchat.admin"
         minSdk = 24
-        targetSdk = 37
-        versionCode = 1
-        versionName = "1.0.0"
+        targetSdk = 36
+        versionCode = 2
+        versionName = "4.0.0"
+    }
+
+    signingConfigs {
+        getByName("debug") {
+            enableV1Signing = true
+            enableV2Signing = true
+            enableV3Signing = true
+        }
+        val keystorePath = System.getenv("KEYSTORE_PATH")
+        val storePwd = System.getenv("STORE_PASSWORD")
+        val keyPwd = System.getenv("KEY_PASSWORD")
+        if (!keystorePath.isNullOrBlank() && !storePwd.isNullOrBlank() && !keyPwd.isNullOrBlank() && file(keystorePath).exists()) {
+            create("release") {
+                storeFile = file(keystorePath)
+                storePassword = storePwd
+                keyAlias = System.getenv("KEY_ALIAS") ?: "upload"
+                keyPassword = keyPwd
+                enableV1Signing = true
+                enableV2Signing = true
+                enableV3Signing = true
+            }
+        }
     }
 
     buildTypes {
+        debug {
+            signingConfig = signingConfigs.getByName("debug")
+        }
         release {
             isMinifyEnabled = false
             proguardFiles(
                 getDefaultProguardFile("proguard-android-optimize.txt"),
                 "proguard-rules.pro"
             )
+            // Always produce an installable signed APK even in standalone CodeAssist release builds
+            signingConfig = signingConfigs.findByName("release") ?: signingConfigs.getByName("debug")
         }
     }
 
     compileOptions {
         sourceCompatibility = JavaVersion.VERSION_11
         targetCompatibility = JavaVersion.VERSION_11
+    }
+
+    packaging {
+        jniLibs {
+            useLegacyPackaging = true
+        }
     }
 
     buildFeatures {

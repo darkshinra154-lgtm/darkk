@@ -174,7 +174,6 @@ import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Surface
 import androidx.compose.material3.TextButton
-import androidx.compose.runtime.saveable.rememberSaveable
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
 
@@ -182,10 +181,14 @@ class MainActivity : ComponentActivity() {
     private val pendingConversationId = androidx.compose.runtime.mutableStateOf<String?>(null)
     private val pendingInviteInput = androidx.compose.runtime.mutableStateOf<String?>(null)
     private val pendingCallRoom = androidx.compose.runtime.mutableStateOf<String?>(null)
+    private val appUnlockedState = androidx.compose.runtime.mutableStateOf(false)
 
     override fun onCreate(savedInstanceState: Bundle?) {
         CrashGuard.install(this)
         super.onCreate(savedInstanceState)
+        if (savedInstanceState != null) {
+            appUnlockedState.value = savedInstanceState.getBoolean(KEY_APP_UNLOCKED, false)
+        }
         runCatching {
             WindowCompat.setDecorFitsSystemWindows(window, false)
             enableEdgeToEdge()
@@ -233,9 +236,16 @@ class MainActivity : ComponentActivity() {
         }
     }
 
+    override fun onSaveInstanceState(outState: Bundle) {
+        outState.putBoolean(KEY_APP_UNLOCKED, appUnlockedState.value)
+        super.onSaveInstanceState(outState)
+    }
+
     private fun startDarkChatUi() {
         setContent {
             DarkChatAppRoot(
+                appUnlocked = appUnlockedState.value,
+                onAppUnlockedChange = { appUnlockedState.value = it },
                 pendingConversationId = pendingConversationId.value,
                 onConsumedConversationId = { pendingConversationId.value = null },
                 pendingInviteInput = pendingInviteInput.value,
@@ -249,6 +259,10 @@ class MainActivity : ComponentActivity() {
                 ViewCompat.setOnApplyWindowInsetsListener(root) { _, insets -> insets }
             }
         }
+    }
+
+    companion object {
+        private const val KEY_APP_UNLOCKED = "app_unlocked"
     }
 }
 
@@ -269,14 +283,32 @@ private data class PendingReport(
     val snippet: String? = null
 )
 
+private suspend fun bootstrapDarkChatSession(
+    prefs: PreferencesRepository,
+    api: ServerApiClient
+) {
+    try {
+        val savedUrl = prefs.serverUrl.first()
+        api.updateBaseUrl(savedUrl)
+        val savedSession = prefs.savedSession.first()
+        if (savedSession.isAuthenticated) {
+            api.setSession(savedSession)
+        }
+    } catch (_: Throwable) {
+        // Keep defaults so DataStore issues never crash startup
+    }
+}
+
 @Composable
 private fun DarkChatAppRoot(
-    pendingConversationId: String? = null,
-    onConsumedConversationId: () -> Unit = {},
-    pendingInviteInput: String? = null,
-    onConsumedInviteInput: () -> Unit = {},
-    pendingCallRoom: String? = null,
-    onConsumedCallRoom: () -> Unit = {}
+    appUnlocked: Boolean,
+    onAppUnlockedChange: (Boolean) -> Unit,
+    pendingConversationId: String?,
+    onConsumedConversationId: () -> Unit,
+    pendingInviteInput: String?,
+    onConsumedInviteInput: () -> Unit,
+    pendingCallRoom: String?,
+    onConsumedCallRoom: () -> Unit
 ) {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
@@ -300,12 +332,11 @@ private fun DarkChatAppRoot(
     val lockedChatIds by prefs.lockedChatIds.collectAsStateWithLifecycle(initialValue = emptySet())
 
     var bootstrapped by remember { mutableStateOf(false) }
-    var appUnlocked by rememberSaveable { mutableStateOf(false) }
 
     LaunchedEffect(restriction) {
         if (restriction != null) {
             prefs.clearSession()
-            appUnlocked = false
+            onAppUnlockedChange(false)
         }
     }
 
@@ -313,19 +344,9 @@ private fun DarkChatAppRoot(
         onDispose { api.stopEventStream() }
     }
 
-    LaunchedEffect(Unit) {
-        try {
-            val savedUrl = prefs.serverUrl.first()
-            api.updateBaseUrl(savedUrl)
-            val savedSession = prefs.savedSession.first()
-            if (savedSession.isAuthenticated) {
-                api.setSession(savedSession)
-            }
-        } catch (_: Throwable) {
-            // Keep defaults so DataStore issues never crash startup
-        } finally {
-            bootstrapped = true
-        }
+    LaunchedEffect(prefs, api) {
+        bootstrapDarkChatSession(prefs = prefs, api = api)
+        bootstrapped = true
     }
 
     DarkChatTheme(
@@ -335,126 +356,180 @@ private fun DarkChatAppRoot(
         wallpaperStyle = chatWallpaperStyle
     ) {
         CompositionLocalProvider(LocalStrings provides stringsFor(language)) {
-            when {
-                !bootstrapped -> {
-                    Box(modifier = Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
-                        CircularProgressIndicator()
-                    }
-                }
-                restriction != null -> {
-                    val activeRestriction = restriction
-                    if (activeRestriction != null) {
-                        AccountRestrictedScreen(
-                            restriction = activeRestriction,
-                            api = api,
-                            isAr = language.isRtl,
-                            onSignOutAndSwitch = {
-                                scope.launch {
-                                    api.clearSession()
-                                    prefs.clearSession()
-                                    api.clearRestriction()
-                                    appUnlocked = false
-                                }
-                            }
-                        )
-                    }
-                }
-                session.isAuthenticated && appLockPinHash.isNotBlank() && !appUnlocked -> {
-                    LockGateScreen(
-                        expectedPinHash = appLockPinHash,
-                        isAr = language.isRtl,
-                        onUnlocked = { appUnlocked = true }
-                    )
-                }
-                session.isAuthenticated -> {
-                    key(session.userId, serverUrl) {
-                        AuthenticatedAppShell(
-                            currentUserId = session.userId,
-                            api = api,
-                            authRepo = authRepo,
-                            prefs = prefs,
-                            appLockPinHash = appLockPinHash,
-                            lockedChatIds = lockedChatIds,
-                            serverUrl = serverUrl,
-                            streamConnected = streamConnected,
-                            themeMode = themeMode,
-                            language = language,
-                            pendingConversationId = pendingConversationId,
-                            onConsumedConversationId = onConsumedConversationId,
-                            pendingInviteInput = pendingInviteInput,
-                            onConsumedInviteInput = onConsumedInviteInput,
-                            pendingCallRoom = pendingCallRoom,
-                            onConsumedCallRoom = onConsumedCallRoom,
-                            onChangeServerUrl = { newUrl ->
-                                val clean = api.updateBaseUrl(newUrl)
-                                scope.launch { prefs.setServerUrl(clean) }
-                            },
-                            onSetThemeMode = { scope.launch { prefs.setThemeMode(it) } },
-                            onSetLanguage = { scope.launch { prefs.setLanguage(it) } },
-                            onSignedOut = {
-                                scope.launch {
-                                    authRepo.logout()
-                                    prefs.clearSession()
-                                    appUnlocked = false
-                                }
-                            }
-                        )
-                    }
-                }
-                guestModeActive -> {
-                    GuestWorkspaceScreen(
-                        serverUrl = serverUrl,
-                        guestName = guestDisplayName,
-                        guestAvatarColor = guestAvatarColor,
-                        persistedNotesJson = guestNotesJson,
-                        themeMode = themeMode,
-                        language = language,
-                        onSaveNotesJson = { json -> scope.launch { prefs.setGuestNotesJson(json) } },
-                        onUpdateGuestProfile = { name, color ->
-                            scope.launch { prefs.setGuestProfile(name, color) }
-                        },
-                        onSetThemeMode = { scope.launch { prefs.setThemeMode(it) } },
-                        onSetLanguage = { scope.launch { prefs.setLanguage(it) } },
-                        onRequestSignIn = { scope.launch { prefs.setGuestMode(false) } }
-                    )
-                }
-                else -> {
-                    AuthScreen(
-                        api = api,
-                        authRepo = authRepo,
-                        serverUrl = serverUrl,
-                        language = language,
-                        themeMode = themeMode,
-                        onChangeServerUrl = { newUrl ->
-                            val clean = api.updateBaseUrl(newUrl)
-                            scope.launch { prefs.setServerUrl(clean) }
-                        },
-                        onToggleLanguage = {
-                            scope.launch {
-                                prefs.setLanguage(if (language == AppLanguage.AR) AppLanguage.EN else AppLanguage.AR)
-                            }
-                        },
-                        onSetLanguage = { lang ->
-                            scope.launch { prefs.setLanguage(lang) }
-                        },
-                        onToggleTheme = {
-                            scope.launch {
-                                val next = if (themeMode == ThemeMode.LIGHT) ThemeMode.DARK else ThemeMode.LIGHT
-                                prefs.setThemeMode(next)
-                            }
-                        },
-                        onContinueAsLocalGuest = { name ->
-                            scope.launch { prefs.setGuestMode(true, name) }
-                        },
-                        onAuthSuccess = { newSession: AuthSession ->
-                            scope.launch {
-                                prefs.saveSession(newSession)
-                                prefs.setGuestMode(false)
-                            }
-                        }
-                    )
-                }
+            DarkChatAppContent(
+                bootstrapped = bootstrapped,
+                restriction = restriction,
+                session = session,
+                appLockPinHash = appLockPinHash,
+                appUnlocked = appUnlocked,
+                onAppUnlockedChange = onAppUnlockedChange,
+                lockedChatIds = lockedChatIds,
+                guestModeActive = guestModeActive,
+                guestDisplayName = guestDisplayName,
+                guestAvatarColor = guestAvatarColor,
+                guestNotesJson = guestNotesJson,
+                serverUrl = serverUrl,
+                streamConnected = streamConnected,
+                themeMode = themeMode,
+                language = language,
+                api = api,
+                authRepo = authRepo,
+                prefs = prefs,
+                pendingConversationId = pendingConversationId,
+                onConsumedConversationId = onConsumedConversationId,
+                pendingInviteInput = pendingInviteInput,
+                onConsumedInviteInput = onConsumedInviteInput,
+                pendingCallRoom = pendingCallRoom,
+                onConsumedCallRoom = onConsumedCallRoom,
+                scope = scope
+            )
+        }
+    }
+}
+
+@Composable
+private fun DarkChatAppContent(
+    bootstrapped: Boolean,
+    restriction: com.example.core.AccountRestriction?,
+    session: AuthSession,
+    appLockPinHash: String,
+    appUnlocked: Boolean,
+    onAppUnlockedChange: (Boolean) -> Unit,
+    lockedChatIds: Set<String>,
+    guestModeActive: Boolean,
+    guestDisplayName: String,
+    guestAvatarColor: String,
+    guestNotesJson: String,
+    serverUrl: String,
+    streamConnected: Boolean,
+    themeMode: ThemeMode,
+    language: AppLanguage,
+    api: ServerApiClient,
+    authRepo: AuthProfileRepository,
+    prefs: PreferencesRepository,
+    pendingConversationId: String?,
+    onConsumedConversationId: () -> Unit,
+    pendingInviteInput: String?,
+    onConsumedInviteInput: () -> Unit,
+    pendingCallRoom: String?,
+    onConsumedCallRoom: () -> Unit,
+    scope: kotlinx.coroutines.CoroutineScope
+) {
+    when {
+        !bootstrapped -> {
+            Box(modifier = Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
+                CircularProgressIndicator()
             }
+        }
+        restriction != null -> {
+            AccountRestrictedScreen(
+                restriction = restriction,
+                api = api,
+                isAr = language.isRtl,
+                onSignOutAndSwitch = {
+                    scope.launch {
+                        api.clearSession()
+                        prefs.clearSession()
+                        api.clearRestriction()
+                        onAppUnlockedChange(false)
+                    }
+                }
+            )
+        }
+        session.isAuthenticated && appLockPinHash.isNotBlank() && !appUnlocked -> {
+            LockGateScreen(
+                expectedPinHash = appLockPinHash,
+                isAr = language.isRtl,
+                onUnlocked = { onAppUnlockedChange(true) }
+            )
+        }
+        session.isAuthenticated -> {
+            key(session.userId, serverUrl) {
+                AuthenticatedAppShell(
+                    currentUserId = session.userId,
+                    api = api,
+                    authRepo = authRepo,
+                    prefs = prefs,
+                    appLockPinHash = appLockPinHash,
+                    lockedChatIds = lockedChatIds,
+                    serverUrl = serverUrl,
+                    streamConnected = streamConnected,
+                    themeMode = themeMode,
+                    language = language,
+                    pendingConversationId = pendingConversationId,
+                    onConsumedConversationId = onConsumedConversationId,
+                    pendingInviteInput = pendingInviteInput,
+                    onConsumedInviteInput = onConsumedInviteInput,
+                    pendingCallRoom = pendingCallRoom,
+                    onConsumedCallRoom = onConsumedCallRoom,
+                    onChangeServerUrl = { newUrl ->
+                        val clean = api.updateBaseUrl(newUrl)
+                        scope.launch { prefs.setServerUrl(clean) }
+                    },
+                    onSetThemeMode = { scope.launch { prefs.setThemeMode(it) } },
+                    onSetLanguage = { scope.launch { prefs.setLanguage(it) } },
+                    onSignedOut = {
+                        scope.launch {
+                            authRepo.logout()
+                            prefs.clearSession()
+                            onAppUnlockedChange(false)
+                        }
+                    }
+                )
+            }
+        }
+        guestModeActive -> {
+            GuestWorkspaceScreen(
+                serverUrl = serverUrl,
+                guestName = guestDisplayName,
+                guestAvatarColor = guestAvatarColor,
+                persistedNotesJson = guestNotesJson,
+                themeMode = themeMode,
+                language = language,
+                onSaveNotesJson = { json -> scope.launch { prefs.setGuestNotesJson(json) } },
+                onUpdateGuestProfile = { name, color ->
+                    scope.launch { prefs.setGuestProfile(name, color) }
+                },
+                onSetThemeMode = { scope.launch { prefs.setThemeMode(it) } },
+                onSetLanguage = { scope.launch { prefs.setLanguage(it) } },
+                onRequestSignIn = { scope.launch { prefs.setGuestMode(false) } }
+            )
+        }
+        else -> {
+            AuthScreen(
+                api = api,
+                authRepo = authRepo,
+                serverUrl = serverUrl,
+                language = language,
+                themeMode = themeMode,
+                onChangeServerUrl = { newUrl ->
+                    val clean = api.updateBaseUrl(newUrl)
+                    scope.launch { prefs.setServerUrl(clean) }
+                },
+                onToggleLanguage = {
+                    scope.launch {
+                        prefs.setLanguage(if (language == AppLanguage.AR) AppLanguage.EN else AppLanguage.AR)
+                    }
+                },
+                onSetLanguage = { lang ->
+                    scope.launch { prefs.setLanguage(lang) }
+                },
+                onToggleTheme = {
+                    scope.launch {
+                        val next = if (themeMode == ThemeMode.LIGHT) ThemeMode.DARK else ThemeMode.LIGHT
+                        prefs.setThemeMode(next)
+                    }
+                },
+                onContinueAsLocalGuest = { name ->
+                    scope.launch { prefs.setGuestMode(true, name) }
+                },
+                onAuthSuccess = { newSession: AuthSession ->
+                    scope.launch {
+                        prefs.saveSession(newSession)
+                        prefs.setGuestMode(false)
+                    }
+                }
+            )
         }
     }
 }

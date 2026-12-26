@@ -672,7 +672,7 @@ private fun ConversationRow(
                 colorHex = conversation.avatarColorHex,
                 size = 54.dp,
                 onlineDot = isPeerOnline,
-                ringColor = if (hasUnviewedStatus) Color(0xFF25D366) else null
+                ringColor = if (hasUnviewedStatus) MaterialTheme.colorScheme.primary else null
             )
         }
         Spacer(Modifier.width(13.dp))

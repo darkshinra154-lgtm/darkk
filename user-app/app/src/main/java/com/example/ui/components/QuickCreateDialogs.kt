@@ -76,7 +76,7 @@ fun QuickCreateSheet(
             )
             WhatsAppHairlineDivider()
             QuickActionRow(
-                Icons.Outlined.ChatBubbleOutline, Color(0xFF1DAA61), strings.quickNewChat,
+                Icons.Outlined.ChatBubbleOutline, Color(0xFF6366F1), strings.quickNewChat,
                 if (isAr) "ابدأ محادثة مباشرة فورية" else "Start a direct conversation"
             ) { onSelect(QuickCreateType.CHAT) }
             QuickActionRow(
@@ -310,7 +310,7 @@ fun CreateStatusDialog(
     var privacy by remember { mutableStateOf("everyone") }
     var aiLoading by remember { mutableStateOf(false) }
     val scope = androidx.compose.runtime.rememberCoroutineScope()
-    val previewColor = parseHexColor(bgHex, Color(0xFF0B3F36))
+    val previewColor = parseHexColor(bgHex, Color(0xFF312E81))
 
     AlertDialog(
         onDismissRequest = onDismiss,

@@ -638,6 +638,7 @@ class DarkChatViewModel(
         requireApproval: Boolean? = null,
         onlyAdminsAddMembers: Boolean? = null,
         allowAllMentionAdminsOnly: Boolean? = null,
+        aiEnabled: Boolean? = null,
         title: String? = null
     ) {
         viewModelScope.launch {
@@ -649,6 +650,7 @@ class DarkChatViewModel(
                 requireApproval = requireApproval,
                 onlyAdminsAddMembers = onlyAdminsAddMembers,
                 allowAllMentionAdminsOnly = allowAllMentionAdminsOnly,
+                aiEnabled = aiEnabled,
                 title = title
             )
                 .onSuccess { _toastMessage.tryEmit(successMsg) }

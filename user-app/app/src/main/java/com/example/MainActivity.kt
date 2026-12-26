@@ -174,7 +174,6 @@ import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Surface
 import androidx.compose.material3.TextButton
-import androidx.compose.runtime.saveable.rememberSaveable
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
 
@@ -182,10 +181,14 @@ class MainActivity : ComponentActivity() {
     private val pendingConversationId = androidx.compose.runtime.mutableStateOf<String?>(null)
     private val pendingInviteInput = androidx.compose.runtime.mutableStateOf<String?>(null)
     private val pendingCallRoom = androidx.compose.runtime.mutableStateOf<String?>(null)
+    private val appUnlockedState = androidx.compose.runtime.mutableStateOf(false)
 
     override fun onCreate(savedInstanceState: Bundle?) {
         CrashGuard.install(this)
         super.onCreate(savedInstanceState)
+        if (savedInstanceState != null) {
+            appUnlockedState.value = savedInstanceState.getBoolean(KEY_APP_UNLOCKED, false)
+        }
         runCatching {
             WindowCompat.setDecorFitsSystemWindows(window, false)
             enableEdgeToEdge()
@@ -233,9 +236,16 @@ class MainActivity : ComponentActivity() {
         }
     }
 
+    override fun onSaveInstanceState(outState: Bundle) {
+        outState.putBoolean(KEY_APP_UNLOCKED, appUnlockedState.value)
+        super.onSaveInstanceState(outState)
+    }
+
     private fun startDarkChatUi() {
         setContent {
             DarkChatAppRoot(
+                appUnlocked = appUnlockedState.value,
+                onAppUnlockedChange = { appUnlockedState.value = it },
                 pendingConversationId = pendingConversationId.value,
                 onConsumedConversationId = { pendingConversationId.value = null },
                 pendingInviteInput = pendingInviteInput.value,
@@ -249,6 +259,10 @@ class MainActivity : ComponentActivity() {
                 ViewCompat.setOnApplyWindowInsetsListener(root) { _, insets -> insets }
             }
         }
+    }
+
+    companion object {
+        private const val KEY_APP_UNLOCKED = "app_unlocked"
     }
 }
 
@@ -269,14 +283,32 @@ private data class PendingReport(
     val snippet: String? = null
 )
 
+private suspend fun bootstrapDarkChatSession(
+    prefs: PreferencesRepository,
+    api: ServerApiClient
+) {
+    try {
+        val savedUrl = prefs.serverUrl.first()
+        api.updateBaseUrl(savedUrl)
+        val savedSession = prefs.savedSession.first()
+        if (savedSession.isAuthenticated) {
+            api.setSession(savedSession)
+        }
+    } catch (_: Throwable) {
+        // Keep defaults so DataStore issues never crash startup
+    }
+}
+
 @Composable
 private fun DarkChatAppRoot(
-    pendingConversationId: String? = null,
-    onConsumedConversationId: () -> Unit = {},
-    pendingInviteInput: String? = null,
-    onConsumedInviteInput: () -> Unit = {},
-    pendingCallRoom: String? = null,
-    onConsumedCallRoom: () -> Unit = {}
+    appUnlocked: Boolean,
+    onAppUnlockedChange: (Boolean) -> Unit,
+    pendingConversationId: String?,
+    onConsumedConversationId: () -> Unit,
+    pendingInviteInput: String?,
+    onConsumedInviteInput: () -> Unit,
+    pendingCallRoom: String?,
+    onConsumedCallRoom: () -> Unit
 ) {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
@@ -290,7 +322,7 @@ private fun DarkChatAppRoot(
     val chatWallpaperStyle by prefs.chatWallpaperStyle.collectAsStateWithLifecycle(initialValue = ChatWallpaperStyle.DEFAULT)
     val guestModeActive by prefs.guestModeActive.collectAsStateWithLifecycle(initialValue = false)
     val guestDisplayName by prefs.guestDisplayName.collectAsStateWithLifecycle(initialValue = "")
-    val guestAvatarColor by prefs.guestAvatarColor.collectAsStateWithLifecycle(initialValue = "#00A884")
+    val guestAvatarColor by prefs.guestAvatarColor.collectAsStateWithLifecycle(initialValue = "#6366F1")
     val guestNotesJson by prefs.guestNotesJson.collectAsStateWithLifecycle(initialValue = "[]")
     val serverUrl by api.baseUrl.collectAsStateWithLifecycle()
     val session by api.session.collectAsStateWithLifecycle()
@@ -300,12 +332,11 @@ private fun DarkChatAppRoot(
     val lockedChatIds by prefs.lockedChatIds.collectAsStateWithLifecycle(initialValue = emptySet())
 
     var bootstrapped by remember { mutableStateOf(false) }
-    var appUnlocked by rememberSaveable { mutableStateOf(false) }
 
     LaunchedEffect(restriction) {
         if (restriction != null) {
             prefs.clearSession()
-            appUnlocked = false
+            onAppUnlockedChange(false)
         }
     }
 
@@ -313,19 +344,9 @@ private fun DarkChatAppRoot(
         onDispose { api.stopEventStream() }
     }
 
-    LaunchedEffect(Unit) {
-        try {
-            val savedUrl = prefs.serverUrl.first()
-            api.updateBaseUrl(savedUrl)
-            val savedSession = prefs.savedSession.first()
-            if (savedSession.isAuthenticated) {
-                api.setSession(savedSession)
-            }
-        } catch (_: Throwable) {
-            // Keep defaults so DataStore issues never crash startup
-        } finally {
-            bootstrapped = true
-        }
+    LaunchedEffect(prefs, api) {
+        bootstrapDarkChatSession(prefs = prefs, api = api)
+        bootstrapped = true
     }
 
     DarkChatTheme(
@@ -335,126 +356,180 @@ private fun DarkChatAppRoot(
         wallpaperStyle = chatWallpaperStyle
     ) {
         CompositionLocalProvider(LocalStrings provides stringsFor(language)) {
-            when {
-                !bootstrapped -> {
-                    Box(modifier = Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
-                        CircularProgressIndicator()
-                    }
-                }
-                restriction != null -> {
-                    val activeRestriction = restriction
-                    if (activeRestriction != null) {
-                        AccountRestrictedScreen(
-                            restriction = activeRestriction,
-                            api = api,
-                            isAr = language.isRtl,
-                            onSignOutAndSwitch = {
-                                scope.launch {
-                                    api.clearSession()
-                                    prefs.clearSession()
-                                    api.clearRestriction()
-                                    appUnlocked = false
-                                }
-                            }
-                        )
-                    }
-                }
-                session.isAuthenticated && appLockPinHash.isNotBlank() && !appUnlocked -> {
-                    LockGateScreen(
-                        expectedPinHash = appLockPinHash,
-                        isAr = language.isRtl,
-                        onUnlocked = { appUnlocked = true }
-                    )
-                }
-                session.isAuthenticated -> {
-                    key(session.userId, serverUrl) {
-                        AuthenticatedAppShell(
-                            currentUserId = session.userId,
-                            api = api,
-                            authRepo = authRepo,
-                            prefs = prefs,
-                            appLockPinHash = appLockPinHash,
-                            lockedChatIds = lockedChatIds,
-                            serverUrl = serverUrl,
-                            streamConnected = streamConnected,
-                            themeMode = themeMode,
-                            language = language,
-                            pendingConversationId = pendingConversationId,
-                            onConsumedConversationId = onConsumedConversationId,
-                            pendingInviteInput = pendingInviteInput,
-                            onConsumedInviteInput = onConsumedInviteInput,
-                            pendingCallRoom = pendingCallRoom,
-                            onConsumedCallRoom = onConsumedCallRoom,
-                            onChangeServerUrl = { newUrl ->
-                                val clean = api.updateBaseUrl(newUrl)
-                                scope.launch { prefs.setServerUrl(clean) }
-                            },
-                            onSetThemeMode = { scope.launch { prefs.setThemeMode(it) } },
-                            onSetLanguage = { scope.launch { prefs.setLanguage(it) } },
-                            onSignedOut = {
-                                scope.launch {
-                                    authRepo.logout()
-                                    prefs.clearSession()
-                                    appUnlocked = false
-                                }
-                            }
-                        )
-                    }
-                }
-                guestModeActive -> {
-                    GuestWorkspaceScreen(
-                        serverUrl = serverUrl,
-                        guestName = guestDisplayName,
-                        guestAvatarColor = guestAvatarColor,
-                        persistedNotesJson = guestNotesJson,
-                        themeMode = themeMode,
-                        language = language,
-                        onSaveNotesJson = { json -> scope.launch { prefs.setGuestNotesJson(json) } },
-                        onUpdateGuestProfile = { name, color ->
-                            scope.launch { prefs.setGuestProfile(name, color) }
-                        },
-                        onSetThemeMode = { scope.launch { prefs.setThemeMode(it) } },
-                        onSetLanguage = { scope.launch { prefs.setLanguage(it) } },
-                        onRequestSignIn = { scope.launch { prefs.setGuestMode(false) } }
-                    )
-                }
-                else -> {
-                    AuthScreen(
-                        api = api,
-                        authRepo = authRepo,
-                        serverUrl = serverUrl,
-                        language = language,
-                        themeMode = themeMode,
-                        onChangeServerUrl = { newUrl ->
-                            val clean = api.updateBaseUrl(newUrl)
-                            scope.launch { prefs.setServerUrl(clean) }
-                        },
-                        onToggleLanguage = {
-                            scope.launch {
-                                prefs.setLanguage(if (language == AppLanguage.AR) AppLanguage.EN else AppLanguage.AR)
-                            }
-                        },
-                        onSetLanguage = { lang ->
-                            scope.launch { prefs.setLanguage(lang) }
-                        },
-                        onToggleTheme = {
-                            scope.launch {
-                                val next = if (themeMode == ThemeMode.LIGHT) ThemeMode.DARK else ThemeMode.LIGHT
-                                prefs.setThemeMode(next)
-                            }
-                        },
-                        onContinueAsLocalGuest = { name ->
-                            scope.launch { prefs.setGuestMode(true, name) }
-                        },
-                        onAuthSuccess = { newSession: AuthSession ->
-                            scope.launch {
-                                prefs.saveSession(newSession)
-                                prefs.setGuestMode(false)
-                            }
-                        }
-                    )
-                }
+            DarkChatAppContent(
+                bootstrapped = bootstrapped,
+                restriction = restriction,
+                session = session,
+                appLockPinHash = appLockPinHash,
+                appUnlocked = appUnlocked,
+                onAppUnlockedChange = onAppUnlockedChange,
+                lockedChatIds = lockedChatIds,
+                guestModeActive = guestModeActive,
+                guestDisplayName = guestDisplayName,
+                guestAvatarColor = guestAvatarColor,
+                guestNotesJson = guestNotesJson,
+                serverUrl = serverUrl,
+                streamConnected = streamConnected,
+                themeMode = themeMode,
+                language = language,
+                api = api,
+                authRepo = authRepo,
+                prefs = prefs,
+                pendingConversationId = pendingConversationId,
+                onConsumedConversationId = onConsumedConversationId,
+                pendingInviteInput = pendingInviteInput,
+                onConsumedInviteInput = onConsumedInviteInput,
+                pendingCallRoom = pendingCallRoom,
+                onConsumedCallRoom = onConsumedCallRoom,
+                scope = scope
+            )
+        }
+    }
+}
+
+@Composable
+private fun DarkChatAppContent(
+    bootstrapped: Boolean,
+    restriction: com.example.core.AccountRestriction?,
+    session: AuthSession,
+    appLockPinHash: String,
+    appUnlocked: Boolean,
+    onAppUnlockedChange: (Boolean) -> Unit,
+    lockedChatIds: Set<String>,
+    guestModeActive: Boolean,
+    guestDisplayName: String,
+    guestAvatarColor: String,
+    guestNotesJson: String,
+    serverUrl: String,
+    streamConnected: Boolean,
+    themeMode: ThemeMode,
+    language: AppLanguage,
+    api: ServerApiClient,
+    authRepo: AuthProfileRepository,
+    prefs: PreferencesRepository,
+    pendingConversationId: String?,
+    onConsumedConversationId: () -> Unit,
+    pendingInviteInput: String?,
+    onConsumedInviteInput: () -> Unit,
+    pendingCallRoom: String?,
+    onConsumedCallRoom: () -> Unit,
+    scope: kotlinx.coroutines.CoroutineScope
+) {
+    when {
+        !bootstrapped -> {
+            Box(modifier = Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
+                CircularProgressIndicator()
             }
+        }
+        restriction != null -> {
+            AccountRestrictedScreen(
+                restriction = restriction,
+                api = api,
+                isAr = language.isRtl,
+                onSignOutAndSwitch = {
+                    scope.launch {
+                        api.clearSession()
+                        prefs.clearSession()
+                        api.clearRestriction()
+                        onAppUnlockedChange(false)
+                    }
+                }
+            )
+        }
+        session.isAuthenticated && appLockPinHash.isNotBlank() && !appUnlocked -> {
+            LockGateScreen(
+                expectedPinHash = appLockPinHash,
+                isAr = language.isRtl,
+                onUnlocked = { onAppUnlockedChange(true) }
+            )
+        }
+        session.isAuthenticated -> {
+            key(session.userId, serverUrl) {
+                AuthenticatedAppShell(
+                    currentUserId = session.userId,
+                    api = api,
+                    authRepo = authRepo,
+                    prefs = prefs,
+                    appLockPinHash = appLockPinHash,
+                    lockedChatIds = lockedChatIds,
+                    serverUrl = serverUrl,
+                    streamConnected = streamConnected,
+                    themeMode = themeMode,
+                    language = language,
+                    pendingConversationId = pendingConversationId,
+                    onConsumedConversationId = onConsumedConversationId,
+                    pendingInviteInput = pendingInviteInput,
+                    onConsumedInviteInput = onConsumedInviteInput,
+                    pendingCallRoom = pendingCallRoom,
+                    onConsumedCallRoom = onConsumedCallRoom,
+                    onChangeServerUrl = { newUrl ->
+                        val clean = api.updateBaseUrl(newUrl)
+                        scope.launch { prefs.setServerUrl(clean) }
+                    },
+                    onSetThemeMode = { scope.launch { prefs.setThemeMode(it) } },
+                    onSetLanguage = { scope.launch { prefs.setLanguage(it) } },
+                    onSignedOut = {
+                        scope.launch {
+                            authRepo.logout()
+                            prefs.clearSession()
+                            onAppUnlockedChange(false)
+                        }
+                    }
+                )
+            }
+        }
+        guestModeActive -> {
+            GuestWorkspaceScreen(
+                serverUrl = serverUrl,
+                guestName = guestDisplayName,
+                guestAvatarColor = guestAvatarColor,
+                persistedNotesJson = guestNotesJson,
+                themeMode = themeMode,
+                language = language,
+                onSaveNotesJson = { json -> scope.launch { prefs.setGuestNotesJson(json) } },
+                onUpdateGuestProfile = { name, color ->
+                    scope.launch { prefs.setGuestProfile(name, color) }
+                },
+                onSetThemeMode = { scope.launch { prefs.setThemeMode(it) } },
+                onSetLanguage = { scope.launch { prefs.setLanguage(it) } },
+                onRequestSignIn = { scope.launch { prefs.setGuestMode(false) } }
+            )
+        }
+        else -> {
+            AuthScreen(
+                api = api,
+                authRepo = authRepo,
+                serverUrl = serverUrl,
+                language = language,
+                themeMode = themeMode,
+                onChangeServerUrl = { newUrl ->
+                    val clean = api.updateBaseUrl(newUrl)
+                    scope.launch { prefs.setServerUrl(clean) }
+                },
+                onToggleLanguage = {
+                    scope.launch {
+                        prefs.setLanguage(if (language == AppLanguage.AR) AppLanguage.EN else AppLanguage.AR)
+                    }
+                },
+                onSetLanguage = { lang ->
+                    scope.launch { prefs.setLanguage(lang) }
+                },
+                onToggleTheme = {
+                    scope.launch {
+                        val next = if (themeMode == ThemeMode.LIGHT) ThemeMode.DARK else ThemeMode.LIGHT
+                        prefs.setThemeMode(next)
+                    }
+                },
+                onContinueAsLocalGuest = { name ->
+                    scope.launch { prefs.setGuestMode(true, name) }
+                },
+                onAuthSuccess = { newSession: AuthSession ->
+                    scope.launch {
+                        prefs.saveSession(newSession)
+                        prefs.setGuestMode(false)
+                    }
+                }
+            )
         }
     }
 }
@@ -592,7 +667,18 @@ private fun AuthenticatedAppShell(
 
     var currentTab by remember { mutableStateOf(HomeTab.CHATS) }
     var showSettings by remember { mutableStateOf(false) }
+    var showBusinessSuite by remember { mutableStateOf(false) }
+    var showSecurityCenter by remember { mutableStateOf(false) }
+    var showStorageManager by remember { mutableStateOf(false) }
+    var showStarredMessages by remember { mutableStateOf(false) }
+    var showCustomListsDialog by remember { mutableStateOf(false) }
     var showAiScreen by remember { mutableStateOf(false) }
+    val v3Api = remember(api) { com.example.core.V3ApiClient(api) }
+    val v4Api = remember(api) { com.example.core.V4ApiClient(api) }
+    var platformStatus by remember { mutableStateOf<com.example.core.PlatformStatusDto?>(null) }
+    LaunchedEffect(v3Api) {
+        runCatching { platformStatus = v3Api.fetchPlatformStatus() }
+    }
     var showQuickCreateSheet by remember { mutableStateOf(false) }
     var showTopMenu by remember { mutableStateOf(false) }
     var showNewCallDialog by remember { mutableStateOf(false) }
@@ -727,7 +813,7 @@ private fun AuthenticatedAppShell(
                         )
                         InitialsAvatar(
                             name = incomingName,
-                            colorHex = if (isVideo) "#008069" else "#1DAA61",
+                            colorHex = if (isVideo) "#4F46E5" else "#6366F1",
                             size = 136.dp
                         )
                     }
@@ -896,6 +982,48 @@ private fun AuthenticatedAppShell(
         return
     }
 
+    if (showBusinessSuite) {
+        com.example.ui.screens.BusinessSuiteScreen(
+            v3Api = v3Api,
+            v4Api = v4Api,
+            conversations = allConversations,
+            isRtl = language.isRtl,
+            onBack = { showBusinessSuite = false }
+        )
+        return
+    }
+
+    if (showStarredMessages) {
+        com.example.ui.screens.StarredMessagesScreen(
+            v4Api = v4Api,
+            isRtl = language.isRtl,
+            onOpenConversation = { cid ->
+                showStarredMessages = false
+                vm.openConversation(cid)
+            },
+            onBack = { showStarredMessages = false }
+        )
+        return
+    }
+
+    if (showSecurityCenter) {
+        com.example.ui.screens.SecurityCenterScreen(
+            v3Api = v3Api,
+            isRtl = language.isRtl,
+            onBack = { showSecurityCenter = false }
+        )
+        return
+    }
+
+    if (showStorageManager) {
+        com.example.ui.screens.StorageManagerScreen(
+            v3Api = v3Api,
+            isRtl = language.isRtl,
+            onBack = { showStorageManager = false }
+        )
+        return
+    }
+
     if (showSettings) {
         BackHandler { showSettings = false }
         Scaffold(
@@ -965,7 +1093,10 @@ private fun AuthenticatedAppShell(
                     onSetGroupNotifEnabled = { v -> shellScope.launch { prefs.setGroupNotifEnabled(v) } },
                     onSetCallNotifEnabled = { v -> shellScope.launch { prefs.setCallNotifEnabled(v) } },
                     onSetNotifVibrate = { v -> shellScope.launch { prefs.setNotifVibrate(v) } },
-                    onResetNotifications = { shellScope.launch { prefs.resetNotificationSettings() } }
+                    onResetNotifications = { shellScope.launch { prefs.resetNotificationSettings() } },
+                    onOpenBusinessSuite = { showBusinessSuite = true },
+                    onOpenSecurityCenter = { showSecurityCenter = true },
+                    onOpenStorageManager = { showStorageManager = true }
                 )
             }
         }
@@ -993,6 +1124,8 @@ private fun AuthenticatedAppShell(
                 currentUserId = currentUserId,
                 isAr = isAr,
                 enterIsSend = enterIsSend,
+                v3Api = v3Api,
+                v4Api = v4Api,
                 onBack = { vm.openConversation(null) },
                 onStartVoiceCall = {
                     val peer = activeConversation.memberUids.firstOrNull { it != currentUserId }.orEmpty()
@@ -1008,26 +1141,6 @@ private fun AuthenticatedAppShell(
                 },
                 onSendMessage = { body, kind, replyId, replyPreview ->
                     vm.sendMessage(activeConversation, body, kind, replyId, replyPreview)
-                    val trimmed = body.trim()
-                    val aiQuery = when {
-                        trimmed.startsWith("@ai ", ignoreCase = true) -> trimmed.substring(4).trim()
-                        trimmed.startsWith("@gemini ", ignoreCase = true) -> trimmed.substring(8).trim()
-                        else -> ""
-                    }
-                    if (aiEnabled && kind == "text" && aiQuery.isNotBlank()) {
-                        shellScope.launch {
-                            val recent = (activeMessagesState as? UiState.Success)?.data.orEmpty()
-                                .takeLast(6)
-                                .joinToString("\n") { "${it.senderName}: ${it.body.take(120)}" }
-                            geminiRepo.generateText(aiQuery, contextSnippet = recent)
-                                .onSuccess { reply ->
-                                    vm.sendMessage(activeConversation, "✨ Gemini AI:\n$reply", "text")
-                                }
-                                .onFailure { err ->
-                                    snackbarHostState.showSnackbar(err.localizedMessage ?: "Gemini AI failed")
-                                }
-                        }
-                    }
                 },
                 onForwardMessage = { targetConv, body ->
                     vm.sendMessage(targetConv, body, "text", forwarded = true)
@@ -1085,7 +1198,7 @@ private fun AuthenticatedAppShell(
                 onSetGroupAdmin = { uid, admin -> vm.setMemberAdmin(activeConversation.id, uid, admin) },
                 onSetMyMemberTag = { tag -> vm.setMyMemberTag(activeConversation.id, tag) },
                 onRotateInvite = { vm.rotateInviteCode(activeConversation.id) },
-                onUpdateGroupSettingsFull = { d, oap, oaa, reqApp, allAdmOnly, desc ->
+                onUpdateGroupSettingsFull = { d, oap, oaa, reqApp, allAdmOnly, aiAllow, desc ->
                     vm.updateConversationSettings(
                         conversationId = activeConversation.id,
                         disappearingHours = d,
@@ -1094,7 +1207,8 @@ private fun AuthenticatedAppShell(
                         successMsg = strings.savedSuccess,
                         requireApproval = reqApp,
                         onlyAdminsAddMembers = oaa,
-                        allowAllMentionAdminsOnly = allAdmOnly
+                        allowAllMentionAdminsOnly = allAdmOnly,
+                        aiEnabled = aiAllow
                     )
                 },
                 onLoadGallery = { vm.fetchConversationGallery(activeConversation.id) },
@@ -1121,7 +1235,7 @@ private fun AuthenticatedAppShell(
                 api = api,
                 isAr = isAr,
                 onPickSticker = { payload ->
-                    vm.sendMessage(activeConversation, payload, "text")
+                    vm.sendMessage(activeConversation, payload, "sticker")
                 },
                 onDismiss = { showStickersDialog = false }
             )
@@ -1312,6 +1426,30 @@ private fun AuthenticatedAppShell(
                                     }
                                 }
                                 DropdownMenuItem(
+                                    text = { Text(if (isAr) "القوائم المخصصة" else "Custom Chat Lists") },
+                                    leadingIcon = { Icon(Icons.Outlined.Search, null) },
+                                    onClick = {
+                                        showTopMenu = false
+                                        showCustomListsDialog = true
+                                    }
+                                )
+                                DropdownMenuItem(
+                                    text = { Text(if (isAr) "أدوات الأعمال" else "Business Suite") },
+                                    leadingIcon = { Icon(Icons.Outlined.Campaign, null) },
+                                    onClick = {
+                                        showTopMenu = false
+                                        showBusinessSuite = true
+                                    }
+                                )
+                                DropdownMenuItem(
+                                    text = { Text(if (isAr) "الرسائل المميزة بنجمة" else "Starred Messages") },
+                                    leadingIcon = { Icon(Icons.Outlined.Search, null) },
+                                    onClick = {
+                                        showTopMenu = false
+                                        showStarredMessages = true
+                                    }
+                                )
+                                DropdownMenuItem(
                                     text = { Text(strings.linkedDevices) },
                                     leadingIcon = { Icon(Icons.Outlined.QrCodeScanner, null) },
                                     onClick = {
@@ -1329,6 +1467,14 @@ private fun AuthenticatedAppShell(
                                     modifier = Modifier.testTag("nav_settings")
                                 )
                             }
+                        }
+                        if (showCustomListsDialog) {
+                            com.example.ui.components.CustomChatListsDialog(
+                                v3Api = v3Api,
+                                conversations = allConversations,
+                                isRtl = isAr,
+                                onDismiss = { showCustomListsDialog = false }
+                            )
                         }
                     }
                     )
@@ -1553,7 +1699,24 @@ private fun AuthenticatedAppShell(
                     }
                 }
 
-                Box(modifier = Modifier.weight(1f).fillMaxSize()) {
+                androidx.compose.foundation.layout.Column(modifier = Modifier.weight(1f).fillMaxSize()) {
+                    if (platformStatus?.maintenanceMode == true) {
+                        androidx.compose.material3.Surface(
+                            color = MaterialTheme.colorScheme.errorContainer,
+                            modifier = Modifier.padding(horizontal = 12.dp, vertical = 6.dp),
+                            shape = RoundedCornerShape(14.dp)
+                        ) {
+                            Text(
+                                text = platformStatus?.maintenanceMessage?.ifBlank {
+                                    if (isAr) "يجري حالياً تحديث المنصة." else "Platform maintenance is active."
+                                } ?: "",
+                                style = MaterialTheme.typography.labelMedium,
+                                color = MaterialTheme.colorScheme.onErrorContainer,
+                                modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp)
+                            )
+                        }
+                    }
+                    Box(modifier = Modifier.weight(1f).fillMaxSize()) {
                     when (currentTab) {
                         HomeTab.CHATS -> {
                             val activeStatusAuthors = (statusesState as? UiState.Success)?.data
@@ -1609,6 +1772,8 @@ private fun AuthenticatedAppShell(
                             channelPostsState = activeChannelPostsState,
                             currentUserId = currentUserId,
                             directory = publicDirectory,
+                            v3Api = v3Api,
+                            v4Api = v4Api,
                             onAddStatus = { activeDialogType = QuickCreateType.STATUS },
                             onCreateChannel = { activeDialogType = QuickCreateType.CHANNEL },
                             onViewStatus = { status, react -> vm.markStatusViewed(status, react) },
@@ -1679,6 +1844,7 @@ private fun AuthenticatedAppShell(
                             onOpenNewCallDialog = { showNewCallDialog = true },
                             serverApi = api
                         )
+                    }
                     }
                 }
             }
