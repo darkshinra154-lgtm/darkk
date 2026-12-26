@@ -189,6 +189,7 @@ class MessagingRepository(private val api: ServerApiClient) {
         requireApproval: Boolean? = null,
         onlyAdminsAddMembers: Boolean? = null,
         allowAllMentionAdminsOnly: Boolean? = null,
+        aiEnabled: Boolean? = null,
         title: String? = null
     ): Result<Unit> = runCatching {
         val payload = JSONObject()
@@ -198,6 +199,7 @@ class MessagingRepository(private val api: ServerApiClient) {
         requireApproval?.let { payload.put("requireApproval", it) }
         onlyAdminsAddMembers?.let { payload.put("onlyAdminsAddMembers", it) }
         allowAllMentionAdminsOnly?.let { payload.put("allowAllMentionAdminsOnly", it) }
+        aiEnabled?.let { payload.put("aiEnabled", it) }
         if (!title.isNullOrBlank()) payload.put("title", title.trim())
         api.patchJson(
             "/api/conversations/${ServerApiClient.encodeSegment(conversationId)}/settings",

@@ -61,7 +61,7 @@ import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
 
-fun parseHexColor(hex: String?, fallback: Color = Color(0xFF1DAA61)): Color {
+fun parseHexColor(hex: String?, fallback: Color = Color(0xFF6366F1)): Color {
     if (hex.isNullOrBlank()) return fallback
     return try {
         Color(android.graphics.Color.parseColor(hex))
