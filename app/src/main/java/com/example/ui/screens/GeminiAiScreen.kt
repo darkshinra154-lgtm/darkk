@@ -50,6 +50,7 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.outlined.VolumeUp
 import androidx.compose.material.icons.automirrored.rounded.Send
 import androidx.compose.material.icons.outlined.AutoAwesome
 import androidx.compose.material.icons.outlined.ContentCopy
@@ -61,7 +62,6 @@ import androidx.compose.material.icons.outlined.RecordVoiceOver
 import androidx.compose.material.icons.outlined.Refresh
 import androidx.compose.material.icons.outlined.Share
 import androidx.compose.material.icons.outlined.Translate
-import androidx.compose.material.icons.outlined.VolumeUp
 import androidx.compose.material.icons.rounded.AddPhotoAlternate
 import androidx.compose.material.icons.rounded.AutoAwesome
 import androidx.compose.material.icons.rounded.CallEnd
@@ -406,7 +406,7 @@ private fun GeminiChatPane(
         var engine: TextToSpeech? = null
         engine = TextToSpeech(context) { initStatus ->
             if (initStatus == TextToSpeech.SUCCESS) {
-                engine?.language = if (isAr) Locale("ar") else Locale.US
+                engine?.language = if (isAr) Locale.forLanguageTag("ar") else Locale.US
             }
         }
         engine
@@ -414,8 +414,8 @@ private fun GeminiChatPane(
     DisposableEffect(Unit) {
         onDispose {
             runCatching {
-                tts?.stop()
-                tts?.shutdown()
+                tts.stop()
+                tts.shutdown()
             }
         }
     }
@@ -646,11 +646,11 @@ private fun GeminiChatPane(
                                     }
                                     IconButton(
                                         onClick = {
-                                            tts?.language = if (isAr) Locale("ar") else Locale.US
-                                            tts?.speak(msg.text.replace("*", ""), TextToSpeech.QUEUE_FLUSH, null, "ai_read_${msg.id}")
+                                            tts.language = if (isAr) Locale.forLanguageTag("ar") else Locale.US
+                                            tts.speak(msg.text.replace("*", ""), TextToSpeech.QUEUE_FLUSH, null, "ai_read_${msg.id}")
                                         }
                                     ) {
-                                        Icon(Icons.Outlined.VolumeUp, contentDescription = "Speak", modifier = Modifier.size(18.dp))
+                                        Icon(Icons.AutoMirrored.Outlined.VolumeUp, contentDescription = "Speak", modifier = Modifier.size(18.dp))
                                     }
                                     IconButton(onClick = { onSendToChat(msg.text) }) {
                                         Icon(Icons.Outlined.Share, contentDescription = "Send to chat", modifier = Modifier.size(18.dp))
@@ -915,7 +915,7 @@ private fun GeminiVoiceCallPane(
         var engine: TextToSpeech? = null
         engine = TextToSpeech(context) { initStatus ->
             if (initStatus == TextToSpeech.SUCCESS) {
-                engine?.language = if (isAr) Locale("ar") else Locale.US
+                engine?.language = if (isAr) Locale.forLanguageTag("ar") else Locale.US
             }
         }
         engine
@@ -929,8 +929,8 @@ private fun GeminiVoiceCallPane(
         onDispose {
             runCatching { speechRecognizer?.destroy() }
             runCatching {
-                tts?.stop()
-                tts?.shutdown()
+                tts.stop()
+                tts.shutdown()
             }
         }
     }
@@ -977,8 +977,8 @@ private fun GeminiVoiceCallPane(
                             if (res.interactionId.isNotBlank()) lastInteractionId = res.interactionId
                             lastReply = res.text
                             statusText = if (isAr) "Gemini يتحدث..." else "Gemini is speaking..."
-                            tts?.language = if (isAr) Locale("ar") else Locale.US
-                            tts?.speak(res.text, TextToSpeech.QUEUE_FLUSH, null, "gemini_voice_${System.currentTimeMillis()}")
+                            tts.language = if (isAr) Locale.forLanguageTag("ar") else Locale.US
+                            tts.speak(res.text, TextToSpeech.QUEUE_FLUSH, null, "gemini_voice_${System.currentTimeMillis()}")
                         }
                         .onFailure {
                             lastReply = it.localizedMessage ?: "Voice reply failed"
@@ -1104,7 +1104,7 @@ private fun GeminiVoiceCallPane(
                         inCall = false
                         isListening = false
                         runCatching { speechRecognizer?.stopListening() }
-                        runCatching { tts?.stop() }
+                        runCatching { tts.stop() }
                         statusText = if (isAr) "تم إنهاء المكالمة" else "Call ended"
                     },
                     shape = CircleShape,

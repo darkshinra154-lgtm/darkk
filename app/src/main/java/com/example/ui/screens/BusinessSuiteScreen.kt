@@ -21,13 +21,13 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.outlined.Label
+import androidx.compose.material.icons.automirrored.outlined.ReceiptLong
 import androidx.compose.material.icons.automirrored.rounded.ArrowBack
 import androidx.compose.material.icons.outlined.Bolt
 import androidx.compose.material.icons.outlined.Campaign
 import androidx.compose.material.icons.outlined.DeleteOutline
 import androidx.compose.material.icons.outlined.Inventory2
-import androidx.compose.material.icons.outlined.Label
-import androidx.compose.material.icons.outlined.ReceiptLong
 import androidx.compose.material.icons.outlined.SmartToy
 import androidx.compose.material.icons.outlined.Storefront
 import androidx.compose.material.icons.rounded.Add
@@ -280,7 +280,7 @@ fun BusinessSuiteScreen(
                             if (orders.isEmpty()) {
                                 item {
                                     IndigoEmptyState(
-                                        icon = Icons.Outlined.ReceiptLong,
+                                        icon = Icons.AutoMirrored.Outlined.ReceiptLong,
                                         title = if (isRtl) "لا توجد طلبات بعد" else "No orders yet",
                                         subtitle = if (isRtl) "ستظهر الطلبات والفواتير الواردة من العملاء هنا." else "Incoming orders & invoices appear here."
                                     )
@@ -404,7 +404,7 @@ fun BusinessSuiteScreen(
                             if (labels.isEmpty()) {
                                 item {
                                     IndigoEmptyState(
-                                        icon = Icons.Outlined.Label,
+                                        icon = Icons.AutoMirrored.Outlined.Label,
                                         title = if (isRtl) "لا توجد تصنيفات" else "No customer labels",
                                         subtitle = if (isRtl) "أنشئ تصنيفات واربطها بالمحادثات لتوجيه البث بدقة." else "Create labels and assign chats for targeted broadcasts."
                                     )

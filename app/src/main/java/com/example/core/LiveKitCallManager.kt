@@ -200,7 +200,7 @@ class LiveKitCallManager(private val context: Context) {
                 ?.takeIf { !it.muted }
                 ?.track as? VideoTrack
             RemoteCallParticipant(
-                identity = p.identity?.value ?: p.sid?.value.orEmpty(),
+                identity = p.identity?.value ?: p.sid.value,
                 displayName = p.name?.takeIf { it.isNotBlank() } ?: p.identity?.value ?: "Guest",
                 isSpeaking = p.isSpeaking,
                 videoTrack = vTrack

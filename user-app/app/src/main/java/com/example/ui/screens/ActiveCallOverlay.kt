@@ -39,6 +39,7 @@ import androidx.compose.foundation.lazy.grid.items
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.rounded.VolumeDown
 import androidx.compose.material.icons.automirrored.rounded.VolumeUp
 import androidx.compose.material.icons.outlined.ContentCopy
 import androidx.compose.material.icons.outlined.Info
@@ -55,7 +56,6 @@ import androidx.compose.material.icons.rounded.People
 import androidx.compose.material.icons.rounded.Refresh
 import androidx.compose.material.icons.rounded.Videocam
 import androidx.compose.material.icons.rounded.VideocamOff
-import androidx.compose.material.icons.rounded.VolumeDown
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
@@ -587,7 +587,7 @@ fun ActiveCallOverlay(
                         )
                         CallDockButton(
                             active = lkState.speakerEnabled,
-                            icon = if (lkState.speakerEnabled) Icons.AutoMirrored.Rounded.VolumeUp else Icons.Rounded.VolumeDown,
+                            icon = if (lkState.speakerEnabled) Icons.AutoMirrored.Rounded.VolumeUp else Icons.AutoMirrored.Rounded.VolumeDown,
                             contentDescription = if (isAr) "مكبر الصوت" else "Speaker",
                             onClick = { callManager.toggleSpeakerphone() }
                         )

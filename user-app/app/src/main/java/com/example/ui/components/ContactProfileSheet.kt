@@ -70,27 +70,28 @@ fun ContactProfileSheet(
                             Icon(Icons.Rounded.Verified, contentDescription = null, tint = MaterialTheme.colorScheme.primary)
                         }
                     }
-                    if (!peerProfile?.username.isNullOrBlank()) {
-                        Text("@${peerProfile!!.username}", style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.primary)
+                    peerProfile?.username?.takeIf { it.isNotBlank() }?.let { handle ->
+                        Text("@$handle", style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.primary)
                     }
                 }
             }
         },
         text = {
             Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                if (!peerProfile?.bio.isNullOrBlank()) {
-                    Text(peerProfile!!.bio, style = MaterialTheme.typography.bodyMedium)
+                peerProfile?.bio?.takeIf { it.isNotBlank() }?.let { bioText ->
+                    Text(bioText, style = MaterialTheme.typography.bodyMedium)
                 }
-                if (biz != null) {
-                    IndigoSectionCard(title = biz!!.businessName.ifBlank { if (isRtl) "حساب أعمال" else "Business Account" }) {
-                        if (biz!!.category.isNotBlank()) {
-                            IndigoStatusPill(text = biz!!.category, accent = MaterialTheme.colorScheme.primary)
+                val businessProfile = biz
+                if (businessProfile != null) {
+                    IndigoSectionCard(title = businessProfile.businessName.ifBlank { if (isRtl) "حساب أعمال" else "Business Account" }) {
+                        if (businessProfile.category.isNotBlank()) {
+                            IndigoStatusPill(text = businessProfile.category, accent = MaterialTheme.colorScheme.primary)
                         }
-                        if (biz!!.description.isNotBlank()) {
-                            Text(biz!!.description, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                        if (businessProfile.description.isNotBlank()) {
+                            Text(businessProfile.description, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                         }
-                        if (biz!!.businessHours.isNotBlank()) {
-                            Text("${if (isRtl) "ساعات العمل:" else "Hours:"} ${biz!!.businessHours}", style = MaterialTheme.typography.labelSmall)
+                        if (businessProfile.businessHours.isNotBlank()) {
+                            Text("${if (isRtl) "ساعات العمل:" else "Hours:"} ${businessProfile.businessHours}", style = MaterialTheme.typography.labelSmall)
                         }
                         Spacer(Modifier.height(4.dp))
                         IndigoPillButton(
