@@ -1,0 +1,6 @@
+{
+  "name": "ديجيتال شات",
+  "description": "تطبيق ديجيتال شات للمراسلة الفورية والمكالمات الصوتية والمرئية والمجموعات والقنوات والمجتمعات والحالات مع مساعد ذكي مدمج ودعم لغات العالم.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}
